@@ -10,23 +10,235 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="style.css" />
+    <style>
+      .intro {
+        text-align: center;
+        margin: 4px 0 26px;
+      }
+      .intro h1 {
+        font-size: 2rem;
+        margin: 0 0 6px;
+      }
+      .intro p {
+        margin: 0;
+        color: var(--soft);
+        font-weight: 300;
+      }
+      .grp {
+        margin-top: 30px;
+      }
+      .grp h2 {
+        margin: 0 4px 12px;
+        font-size: 0.95rem;
+        font-weight: 700;
+        color: var(--soft);
+        letter-spacing: 0.02em;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--line);
+      }
+      .item {
+        background: #ffffffa8;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 16px 18px;
+        margin-bottom: 10px;
+        transition:
+          background 0.2s,
+          box-shadow 0.2s;
+      }
+      .item:hover {
+        background: #ffffffe0;
+        box-shadow: 0 6px 20px #03515714;
+      }
+      .item h3 {
+        margin: 0 0 4px;
+        font-size: 1.08rem;
+        font-weight: 800;
+        color: var(--t);
+      }
+      .item p {
+        margin: 0 0 12px;
+        color: var(--soft);
+        font-size: 0.9rem;
+        font-weight: 300;
+        line-height: 1.7;
+      }
+      .acts2 {
+        display: flex;
+        gap: 8px;
+      }
+      .acts2 a,
+      .acts2 button {
+        min-height: 36px;
+        padding: 6px 16px;
+        border-radius: 10px;
+        font-size: 0.88rem;
+        font-weight: 700;
+        background: transparent;
+        color: var(--t);
+        border: 1px solid #03515755;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        cursor: pointer;
+      }
+      .acts2 a:hover,
+      .acts2 button:hover {
+        background: #03515712;
+        border-color: var(--t);
+      }
+      .qr {
+        display: none;
+        margin-top: 14px;
+        text-align: center;
+      }
+      .qr.on {
+        display: block;
+      }
+      .qr canvas {
+        width: 200px;
+        height: 200px;
+        box-shadow: none;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        margin: 0 auto 8px;
+        display: block;
+      }
+      .qr a {
+        color: var(--t);
+        font-size: 0.88rem;
+        font-weight: 700;
+      }
+      .foot {
+        text-align: center;
+        margin-top: 34px;
+        color: var(--soft);
+        font-weight: 300;
+        font-size: 0.85rem;
+      }
+    </style>
   </head>
   <body class="staff">
     <header><img src="logo-teal.png" alt="بصمات فن" /></header>
     <main>
-      <section class="panel">
+      <div class="intro">
         <h1>روابط العمل</h1>
-        <p class="sub">كل صفحة لها رابط مستقل. اختاري الصفحة المناسبة.</p>
-        <p class="sub" style="margin-top: 16px"><b>للزوار</b></p>
-        <a class="btn" href="index.html">تسجيل الضيوف</a>
-        <a class="btn" href="artist.html">تسجيل الفنانين المشاركين</a>
-        <p class="sub" style="margin-top: 20px"><b>لموظفي المدخل (يلزمهم رمز البوابة)</b></p>
-        <a class="btn l" href="gate.html?type=guest">بوابة الضيوف</a>
-        <a class="btn l" href="gate.html?type=artist">بوابة الفنانين المشاركين</a>
-        <a class="btn l" href="walkin.html">التسجيل الفوري</a>
-        <p class="sub" style="margin-top: 20px"><b>للإدارة (تلزمها كلمة مرور الإدارة)</b></p>
-        <a class="btn l" href="admin.html">لوحة الإدارة</a>
-      </section>
+        <p>كل ما يلزم فريق المعرض في مكان واحد</p>
+      </div>
+      <div id="list"></div>
+      <p class="foot">artmarks.net</p>
     </main>
+    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+    <script>
+      const G = [
+        [
+          "للزوار",
+          [
+            [
+              "تسجيل الضيوف",
+              "الرابط الذي ينشره المعرض للتسجيل المسبق. اطبعي له QR على لافتة المدخل.",
+              "index.html",
+            ],
+            [
+              "تسجيل الفنانين المشاركين",
+              "يحتاج رمز الفنانين الذي تعطينه للفنانين فقط.",
+              "artist.html",
+            ],
+          ],
+        ],
+        [
+          "لموظفي المدخل · يلزمهم رمز البوابة",
+          [
+            ["بوابة الضيوف", "مسح بطاقات الضيوف عند المدخل.", "gate.html?type=guest"],
+            [
+              "بوابة الفنانين المشاركين",
+              "مسح بطاقات الفنانين عند مدخلهم.",
+              "gate.html?type=artist",
+            ],
+            [
+              "التسجيل الفوري",
+              "لزائر حضر دون تسجيل مسبق: تصدر بطاقته ويُسجَّل دخوله فوراً.",
+              "walkin.html",
+            ],
+          ],
+        ],
+        [
+          "للإدارة · تلزمها كلمة مرور الإدارة",
+          [["لوحة الإدارة", "المعرض والرموز والأعداد وفحص الاتصال بالجدول.", "admin.html"]],
+        ],
+      ];
+      const list = document.getElementById("list");
+      G.forEach(([title, items]) => {
+        const g = document.createElement("section");
+        g.className = "grp";
+        const h = document.createElement("h2");
+        h.textContent = title;
+        g.append(h);
+        items.forEach(([name, desc, path]) => {
+          const url = new URL(path, location.href).href;
+          const it = document.createElement("div");
+          it.className = "item";
+          const h3 = document.createElement("h3");
+          h3.textContent = name;
+          const p = document.createElement("p");
+          p.textContent = desc;
+          const acts = document.createElement("div");
+          acts.className = "acts2";
+          const open = document.createElement("a");
+          open.href = url;
+          open.textContent = "فتح";
+          const copy = document.createElement("button");
+          copy.textContent = "نسخ الرابط";
+          copy.onclick = async () => {
+            try {
+              await navigator.clipboard.writeText(url);
+            } catch (e) {
+              const t = document.createElement("textarea");
+              t.value = url;
+              document.body.append(t);
+              t.select();
+              document.execCommand("copy");
+              t.remove();
+            }
+            copy.textContent = "تم النسخ";
+            setTimeout(() => (copy.textContent = "نسخ الرابط"), 1600);
+          };
+          const qb = document.createElement("button");
+          qb.textContent = "QR";
+          const box = document.createElement("div");
+          box.className = "qr";
+          let built = false;
+          qb.onclick = () => {
+            box.classList.toggle("on");
+            if (built) return;
+            built = true;
+            const q = qrcode(0, "M");
+            q.addData(url);
+            q.make();
+            const n = q.getModuleCount(),
+              s = Math.max(4, Math.floor(600 / (n + 4))),
+              S = s * (n + 4),
+              cv = document.createElement("canvas");
+            cv.width = cv.height = S;
+            const x = cv.getContext("2d");
+            x.fillStyle = "#fff";
+            x.fillRect(0, 0, S, S);
+            x.fillStyle = "#035157";
+            for (let i = 0; i < n; i++)
+              for (let j = 0; j < n; j++)
+                if (q.isDark(i, j)) x.fillRect((j + 2) * s, (i + 2) * s, s, s);
+            const dl = document.createElement("a");
+            dl.textContent = "تحميل الصورة";
+            dl.href = cv.toDataURL("image/png");
+            dl.download = "QR-" + path.replace(/[^a-z]+/gi, "-") + ".png";
+            box.append(cv, dl);
+          };
+          acts.append(open, copy, qb);
+          it.append(h3, p, acts, box);
+          g.append(it);
+        });
+        list.append(g);
+      });
+    </script>
   </body>
 </html>

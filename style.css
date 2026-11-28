@@ -408,3 +408,21 @@ body.staff .gbar + main {
   font-size: 1.05rem;
   font-weight: 400;
 }
+
+.chk {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.95rem;
+}
+.chk b {
+  color: #1b7f3b;
+}
+.chk.bad b {
+  color: #b3261e;
+}
+#hr {
+  margin: 12px 0 6px;
+}

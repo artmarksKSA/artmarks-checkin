@@ -33,6 +33,17 @@
           <button class="btn l" id="csv">تنزيل قائمة الزوار (Excel)</button>
         </section>
         <section class="panel">
+          <h1>فحص الاتصال بالجدول</h1>
+          <p class="sub">اضغطي الزر للتأكد من أن النظام يقرأ ويكتب في ملف Google Sheet.</p>
+          <button class="btn" id="hc">فحص الاتصال</button>
+          <div id="hr"></div>
+          <label>إرسال رسالة اختبار إلى بريد</label>
+          <input id="tm" type="email" style="direction: ltr" placeholder="name@example.com" />
+          <button class="btn l" id="stm">إرسال رسالة اختبار</button>
+          <div class="ok" id="tmm"></div>
+          <div class="err" id="tme"></div>
+        </section>
+        <section class="panel">
           <h1>رموز الدخول</h1>
           <p class="sub">
             رمز الفنانين: يكتبه الفنان المشارك في صفحة تسجيل الفنانين، حتى لا يسجّل أي شخص نفسه
@@ -173,6 +184,51 @@
         if (!r.ok) return ($("er3").textContent = "الرمز يجب أن يكون من 4 إلى 12 حرفاً أو رقماً");
         $("nac").value = "";
         load();
+      };
+      $("hc").onclick = async () => {
+        const box = $("hr");
+        box.innerHTML = "";
+        $("hc").disabled = true;
+        const r = await api("health");
+        $("hc").disabled = false;
+        const row = (name, val, good) => {
+          const d = document.createElement("div");
+          d.className = "chk" + (good ? "" : " bad");
+          const n = document.createElement("span");
+          n.textContent = name;
+          const v = document.createElement("b");
+          v.textContent = val;
+          d.append(n, v);
+          box.append(d);
+        };
+        if (!r.ok) return row("الاتصال بتطبيق Google", "تعذّر — راجعي رابط config.js", false);
+        row("الاتصال بتطبيق Google", "يعمل", true);
+        ["Events", "Visitors", "Scans", "Dashboard"].forEach((n) =>
+          row("ورقة " + n, r.sheets[n] ? "موجودة" : "ناقصة — شغّلي setup", !!r.sheets[n]),
+        );
+        row("المعرض الفعّال", r.event || "لا يوجد — أضيفي معرضاً", !!r.event);
+        row("عدد المسجلين", String(r.visitors), true);
+        row("عدد عمليات المسح", String(r.scans), true);
+        row(
+          "رسائل الإيميل المتبقية اليوم",
+          r.brevo ? "عبر Brevo" : String(r.quota),
+          r.brevo || r.quota > 0,
+        );
+        row("رمز الفنانين", r.artist_code ? "معيّن" : "غير معيّن", !!r.artist_code);
+        row("رمز البوابة", r.gate_pin ? "معيّن" : "غير معيّن", !!r.gate_pin);
+        row("المنطقة الزمنية", r.tz, true);
+      };
+      $("stm").onclick = async () => {
+        $("tmm").textContent = "";
+        $("tme").textContent = "";
+        $("stm").disabled = true;
+        const r = await api("test_mail", { to: $("tm").value.trim() });
+        $("stm").disabled = false;
+        if (r.ok)
+          $("tmm").textContent = "أُرسلت رسالة الاختبار. افحصي صندوق الوارد والرسائل المزعجة.";
+        else
+          $("tme").textContent =
+            r.err === "bad" ? "اكتبي بريداً صحيحاً" : "تعذّر الإرسال، راجعي حصة الإيميل";
       };
       $("sgp").onclick = async () => {
         $("er3").textContent = "";

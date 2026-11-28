@@ -61,7 +61,7 @@ function sheetOf(name, headers) {
 function logScan(ev, gate, t, status, row) {
   try {
     sheetOf("Scans", SC_H).appendRow([
-      new Date().toISOString(),
+      new Date(),
       ev ? ev.id : "",
       gate || "",
       String(t).slice(0, 36),
@@ -109,6 +109,50 @@ function buildDashboard() {
   ];
   d.getRange(1, 1, rows.length, 4).setValues(rows);
 }
+function styleSheets() {
+  const S = SS();
+  try {
+    S.setSpreadsheetTimeZone("Asia/Riyadh");
+  } catch (e) {}
+  const cfg = {
+    Events: [EV_H.length, [260, 220, 260, 110, 70, 90, 90]],
+    Visitors: [VI_H.length, [260, 70, 190, 130, 220, 260, 150, 150, 70, 90, 150]],
+    Scans: [SC_H.length, [150, 260, 70, 260, 110, 190, 70, 70]],
+  };
+  Object.keys(cfg).forEach((name) => {
+    try {
+      const sh = S.getSheetByName(name);
+      if (!sh) return;
+      sh.getRange(1, 1, 1, cfg[name][0])
+        .setBackground("#035157")
+        .setFontColor("#ffffff")
+        .setFontWeight("bold")
+        .setHorizontalAlignment("center");
+      sh.setFrozenRows(1);
+      cfg[name][1].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+      sh.setTabColor("#035157");
+    } catch (e) {}
+  });
+  try {
+    const v = S.getSheetByName("Visitors");
+    const rule = SpreadsheetApp.newConditionalFormatRule()
+      .whenFormulaSatisfied('=$H2<>""')
+      .setBackground("#e3f1e6")
+      .setRanges([v.getRange("A2:K2000")])
+      .build();
+    v.setConditionalFormatRules([rule]);
+  } catch (e) {}
+  try {
+    const d = S.getSheetByName("Dashboard");
+    [260, 220, 120, 120].forEach((w, i) => d.setColumnWidth(i + 1, w));
+    d.getRange("A1").setFontSize(16).setFontWeight("bold").setFontColor("#035157");
+    d.getRange("A6:D6").setBackground("#035157").setFontColor("#ffffff").setFontWeight("bold");
+    d.getRange("A7:A14").setFontWeight("bold");
+    d.getRange("B7:D9").setFontSize(14).setHorizontalAlignment("center");
+    d.setRightToLeft(true);
+    d.setTabColor("#1b7f3b");
+  } catch (e) {}
+}
 function setup() {
   const s = SS();
   const ev = s.getSheetByName("Events") || s.insertSheet("Events");
@@ -118,11 +162,15 @@ function setup() {
   ev.getRange("A:D").setNumberFormat("@");
   vi.getRange("A:A").setNumberFormat("@");
   vi.getRange("C:F").setNumberFormat("@");
-  vi.getRange("I:K").setNumberFormat("@");
+  vi.getRange("I:J").setNumberFormat("@");
+  vi.getRange("G:H").setNumberFormat("yyyy-mm-dd hh:mm:ss");
+  vi.getRange("K:K").setNumberFormat("yyyy-mm-dd hh:mm:ss");
   const sc = sheetOf("Scans", SC_H);
   sc.getRange(1, 1, 1, SC_H.length).setValues([SC_H]);
   sc.getRange("B:D").setNumberFormat("@");
+  sc.getRange("A:A").setNumberFormat("yyyy-mm-dd hh:mm:ss");
   buildDashboard();
+  styleSheets();
   s.getSheets().forEach((x) => {
     if (x.getLastRow() === 0 && /^(Sheet ?1|ورقة ?1|الورقة ?1)$/.test(x.getName()))
       s.deleteSheet(x);
@@ -155,6 +203,10 @@ function doPost(e) {
     ContentService.MimeType.JSON,
   );
 }
+const ft = (v) =>
+  v instanceof Date
+    ? Utilities.formatDate(v, Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm:ss")
+    : String(v || "");
 const fd = (v) =>
   v instanceof Date
     ? Utilities.formatDate(v, Session.getScriptTimeZone(), "yyyy-MM-dd")
@@ -252,6 +304,42 @@ function route(d) {
     P.setProperty("ARTIST_CODE", code);
     return { ok: true, artist_code: code };
   }
+  if (a === "health") {
+    const S = SS(),
+      sheets = {};
+    ["Events", "Visitors", "Scans", "Dashboard"].forEach(
+      (n) => (sheets[n] = !!S.getSheetByName(n)),
+    );
+    const ev = activeEvent(),
+      vi = S.getSheetByName("Visitors"),
+      sc = S.getSheetByName("Scans");
+    return {
+      ok: true,
+      version: "2.1",
+      sheets: sheets,
+      event: ev ? ev.name_ar : null,
+      visitors: vi ? Math.max(0, vi.getLastRow() - 1) : 0,
+      scans: sc ? Math.max(0, sc.getLastRow() - 1) : 0,
+      quota: MailApp.getRemainingDailyQuota(),
+      brevo: !!P.getProperty("BREVO_KEY"),
+      artist_code: !!P.getProperty("ARTIST_CODE"),
+      gate_pin: !!P.getProperty("GATE_PIN"),
+      tz: Session.getScriptTimeZone(),
+    };
+  }
+  if (a === "test_mail") {
+    const to = String(d.to || "")
+      .trim()
+      .toLowerCase();
+    if (!okMail(to)) return { ok: false, err: "bad" };
+    if (!throttle(c)) return { ok: false, err: "busy" };
+    const sent = mail(
+      to,
+      "ArtMarks | اختبار الإرسال",
+      "هذه رسالة اختبار من نظام الدخول إلى معرض بصمات فن. إن وصلتك فالإرسال يعمل.\n\nThis is a test message from the ArtMarks check-in system. If you received it, email sending works.",
+    );
+    return sent ? { ok: true } : { ok: false, err: "mail" };
+  }
   if (a === "set_gate_pin") {
     let c = String(d.code || "").trim();
     if (!c) c = String(100000 + (parseInt(rnd(6), 16) % 900000));
@@ -295,8 +383,8 @@ function route(d) {
         phone: r[3],
         email: r[4],
         source: r[9] || "online",
-        registered: r[6],
-        checked_in: r[7],
+        registered: ft(r[6]),
+        checked_in: ft(r[7]),
       }));
     return { ok: true, rows };
   }
@@ -424,7 +512,7 @@ function verify(d) {
         o.phone,
         email,
         Utilities.getUuid(),
-        new Date().toISOString(),
+        new Date(),
         "",
         o.type,
         "online",
@@ -475,14 +563,14 @@ function walkin(d) {
         phone,
         email,
         Utilities.getUuid(),
-        new Date().toISOString(),
-        new Date().toISOString(),
+        new Date(),
+        new Date(),
         type,
         "walkin",
         "",
       ];
       sh.appendRow(row);
-    } else if (!row[7]) sh.getRange(ri, 8).setValue(new Date().toISOString());
+    } else if (!row[7]) sh.getRange(ri, 8).setValue(new Date());
     return { ok: true, existing: existing, card: cardOf(ev, row), email: !!email };
   } finally {
     L.releaseLock();
@@ -523,7 +611,7 @@ function cardMail(d) {
             " is attached. Show the large QR code at the gate.\n\nhttps://artmarks.net",
           { name: "ArtMarks-pass.png", b64: img.slice(pre.length) },
         );
-        if (ok) sh.getRange(i + 1, 11).setValue(new Date().toISOString());
+        if (ok) sh.getRange(i + 1, 11).setValue(new Date());
         return ok ? { ok: true } : { ok: false, err: "mail" };
       }
     return { ok: false, err: "bad" };
@@ -554,7 +642,7 @@ function checkin(t, gate) {
           logScan(ev, gate, t, "duplicate", v[i]);
           return Object.assign(base, { status: "duplicate" });
         }
-        sh.getRange(i + 1, 8).setValue(new Date().toISOString());
+        sh.getRange(i + 1, 8).setValue(new Date());
         logScan(ev, gate, t, "ok", v[i]);
         return Object.assign(base, { status: "ok" });
       }
