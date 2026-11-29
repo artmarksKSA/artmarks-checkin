@@ -66,7 +66,8 @@
         const r = await A.api("stats", { pin });
         if (!r.ok) {
           sessionStorage.removeItem("pin");
-          $("er").textContent = "الرمز غير صحيح";
+          $("er").textContent =
+            r.err === "net" ? "تعذّر الاتصال بتطبيق Google. أبلغي الإدارة." : "الرمز غير صحيح";
           return;
         }
         $("lg").classList.add("hide");

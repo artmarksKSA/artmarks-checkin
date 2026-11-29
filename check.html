@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#F1ECDA" />
+    <title>ArtMarks | فحص الاتصال</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Almarai:wght@300;400;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body class="staff">
+    <header><img src="logo-teal.png" alt="بصمات فن" /></header>
+    <main>
+      <section class="panel">
+        <h1>فحص الاتصال</h1>
+        <p class="sub">تخبرك هذه الصفحة هل الموقع متصل بتطبيق Google، وإن لم يكن فما السبب.</p>
+        <div id="res"></div>
+        <button class="btn" id="go">أعيدي الفحص</button>
+      </section>
+    </main>
+    <script src="config.js"></script>
+    <script>
+      const $ = (i) => document.getElementById(i);
+      function row(name, val, good) {
+        const d = document.createElement("div");
+        d.className = "chk" + (good ? "" : " bad");
+        const n = document.createElement("span");
+        n.textContent = name;
+        const v = document.createElement("b");
+        v.textContent = val;
+        d.append(n, v);
+        $("res").append(d);
+      }
+      function tip(t) {
+        const p = document.createElement("p");
+        p.className = "sub";
+        p.style.marginTop = "14px";
+        p.textContent = t;
+        $("res").append(p);
+      }
+      async function run() {
+        $("res").innerHTML = "";
+        const url = (window.CFG && CFG.API) || "";
+        if (!url || /ضعي|xxxx|YOUR/i.test(url)) {
+          row("ملف config.js", "لم يُعدَّل بعد", false);
+          tip("ضعي رابط تطبيق Google (الذي ينتهي بـ /exec) داخل config.js ثم ارفعيه إلى GitHub.");
+          return;
+        }
+        row("ملف config.js", "فيه رابط", true);
+        if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(url))
+          row("شكل الرابط", "غير صحيح — يجب أن ينتهي بـ /exec", false);
+        else row("شكل الرابط", "صحيح", true);
+        let r = null;
+        try {
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain" },
+            body: JSON.stringify({ a: "event" }),
+          });
+          r = await res.json();
+        } catch (e) {
+          row("الوصول إلى تطبيق Google", "تعذّر", false);
+          tip(
+            "الأسباب المعتادة: (1) خيار «من يملك حق الوصول» في النشر ليس «أي شخص». (2) الرابط من مشروع آخر غير المشروع الحالي. (3) غيّرتِ الكود ولم تنشري إصداراً جديداً. افتحي Apps Script ← نشر ← إدارة عمليات النشر ← تعديل، وتأكدي: تنفيذ باسم «أنا»، والوصول «أي شخص»، ثم إصدار جديد ← نشر.",
+          );
+          return;
+        }
+        if (!r || !r.ok) {
+          row("الوصول إلى تطبيق Google", "رد غير متوقع", false);
+          tip(
+            "التطبيق يستجيب لكن بردّ غير متوقع. تأكدي أن كود Code.gs الجديد ملصوق ومنشور بإصدار جديد.",
+          );
+          return;
+        }
+        row("الوصول إلى تطبيق Google", "يعمل", true);
+        row("المعرض الفعّال", r.ev ? r.ev.name_ar : "لا يوجد — أضيفي معرضاً من لوحة الإدارة", !!r.ev);
+        tip(
+          "إن ظهر كل شيء أخضر فالاتصال سليم. وإن لم تدخلي لوحة الإدارة فالمشكلة في كلمة المرور فقط: راجعي خاصية ADMIN_PASS في إعدادات المشروع.",
+        );
+      }
+      $("go").onclick = run;
+      run();
+    </script>
+  </body>
+</html>

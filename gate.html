@@ -82,7 +82,10 @@
       };
       async function stats() {
         const r = await api("stats", { pin });
-        if (!r.ok) return false;
+        if (!r.ok) {
+          stats.err = r.err;
+          return false;
+        }
         const s = r[gate || "guest"];
         $("a").textContent = s.total;
         $("b").textContent = s.inside;
@@ -93,7 +96,8 @@
       async function show() {
         if (!(await stats())) {
           sessionStorage.removeItem("pin");
-          $("er").textContent = "الرمز غير صحيح";
+          $("er").textContent =
+            stats.err === "net" ? "تعذّر الاتصال بتطبيق Google. أبلغي الإدارة." : "الرمز غير صحيح";
           return;
         }
         $("lg").classList.add("hide");
