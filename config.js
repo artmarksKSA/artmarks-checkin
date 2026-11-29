@@ -1,4 +1,4 @@
 // رابط تطبيق Google Apps Script (ينتهي بـ /exec)
 window.CFG = {
-  API: "https://script.google.com/macros/s/AKfycbxzuDmdbTQmMURZ7HNVVzuRS-EdpdDtNyw2lDcfpHgMLUKDijzqfQfblGcB1BxRHO7E-Q/exec",
+  API: "https://script.google.com/macros/s/AKfycbw3E3ysXLUg6OuDLhomXpyOtXQJd1IVRNI-3iv0EUqMlci9CTlbns2tYTAgWd3BQYQ03Q/exec",
 };
