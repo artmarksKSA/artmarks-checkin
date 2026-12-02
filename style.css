@@ -1,3 +1,9 @@
+@font-face {
+  font-family: "Almarai Local";
+  src: url("Almarai-Regular.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: swap;
+}
 :root {
   --t: #035157;
   --soft: #2f7f85;

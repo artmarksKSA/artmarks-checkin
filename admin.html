@@ -10,6 +10,8 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="style.css" />
+      <link rel="icon" type="image/png" sizes="64x64" href="favicon.png" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   </head>
   <body class="staff">
     <header><img src="logo-teal.png" alt="بصمات فن" /></header>
@@ -56,7 +58,7 @@
             style="direction: ltr"
           /><button class="btn l" id="sac">تغيير رمز الفنانين</button>
           <p class="sub" style="margin-top: 14px">
-            رمز البوابة: أعطيه لموظفي المدخل ليفتحوا به صفحة المسح والتسجيل الفوري:
+            رمز البوابة: أعطيه لموظفي المدخل ليفتحوا به صفحة المسح:
           </p>
           <div class="code" id="gp"></div>
           <input
@@ -69,12 +71,28 @@
           <div class="err" id="er3"></div>
         </section>
         <section class="panel">
-          <h1>معرض جديد</h1>
+          <h1 id="fh">معرض جديد</h1>
+          <p class="sub">
+            يُغلق المعرض تلقائياً (التسجيل والدخول) بعد تاريخه، ويبقى مفتوحاً حتى السادسة صباحاً من
+            اليوم التالي. تظل الأعداد وتنزيل القائمة متاحين بعد الإغلاق.
+          </p>
           <label>اسم المعرض بالعربي</label><input id="n1" /><label>Exhibition name (English)</label
-          ><input id="n2" style="direction: ltr; text-align: start" /> <label>تاريخ المعرض</label
+          ><input id="n2" style="direction: ltr; text-align: start" /> <label>تاريخ بداية المعرض</label
           ><input id="dt" type="date" />
+          <label>تاريخ النهاية (اختياري — لمعرض يمتد عدة أيام)</label><input id="de" type="date" />
+          <label>وقت المعرض (يظهر بجانب أيقونة ساعة)</label
+          ><input id="etm" placeholder="مثال: 16:00 – 23:00 (صيغة 24 ساعة تناسب البطاقة العربية والإنجليزية)" />
+          <label>المكان بالعربي (يظهر بجانب أيقونة موقع)</label
+          ><input id="v1" placeholder="مثال: استوديو أروم – فيلاجيو، الخبر" />
+          <label>Venue (English)</label
+          ><input id="v2" placeholder="e.g. Studio Arum – Villaggio, Al Khobar" style="direction: ltr; text-align: start" />
+          <p class="sub">
+            كل ما تكتبينه هنا يظهر تلقائياً على بطاقات الضيوف والفنانين وفي الإيميل. الحقول الفارغة
+            لا تظهر.
+          </p>
           <div class="err" id="er2"></div>
           <button class="btn" id="sv">حفظ وتفعيل</button>
+          <button class="btn l hide" id="cn">إلغاء التعديل</button>
         </section>
         <section class="panel">
           <h1>المعارض</h1>
@@ -111,7 +129,10 @@
         $("app").classList.remove("hide");
         const act = r.events.find((e) => e.active);
         $("cur").textContent = act
-          ? act.name_ar + " – " + LD(act.event_date)
+          ? act.name_ar +
+            " – " +
+            LD(act.event_date) +
+            (act.ended ? " — انتهى تاريخه: التسجيل والدخول مغلقان تلقائياً" : "")
           : "لا يوجد معرض مفعّل — أضيفي معرضاً جديداً";
         $("ac").textContent = r.artist_code;
         $("gp").textContent = r.gate_pin;
@@ -123,10 +144,29 @@
           const t = document.createElement("span");
           t.textContent = e.name_ar + " · " + LD(e.event_date);
           row.append(t);
+          const ed = document.createElement("button");
+          ed.className = "l";
+          ed.textContent = "تعديل";
+          ed.onclick = () => {
+            editId = e.id;
+            $("n1").value = e.name_ar;
+            $("n2").value = e.name_en;
+            $("dt").value = e.event_date;
+            $("de").value = e.date_end || "";
+            $("etm").value = e.time_text || "";
+            $("v1").value = e.venue_ar || "";
+            $("v2").value = e.venue_en || "";
+            $("fh").textContent = "تعديل بيانات المعرض";
+            $("sv").textContent = "حفظ التعديلات";
+            $("cn").classList.remove("hide");
+            $("n1").scrollIntoView({ behavior: "smooth", block: "center" });
+          };
+          row.append(ed);
           if (e.active) {
             const b = document.createElement("span");
             b.className = "badge";
-            b.textContent = "مفعّل";
+            b.textContent = e.ended ? "مفعّل · منتهي" : "مفعّل";
+            if (e.ended) b.style.background = "#06211E";
             row.append(b);
           } else {
             const b = document.createElement("button");
@@ -150,7 +190,7 @@
           ["صفحة تسجيل الفنانين", base + "artist.html"],
           ["بوابة الضيوف", base + "gate.html?type=guest"],
           ["بوابة الفنانين", base + "gate.html?type=artist"],
-          ["التسجيل الفوري", base + "walkin.html"],
+          ["ملصق التسجيل الذاتي عند المدخل (للطباعة)", base + "walkin.html"],
         ].forEach(([n, u]) => {
           const a = document.createElement("a");
           a.href = u;
@@ -207,10 +247,16 @@
         };
         if (!r.ok) return row("الاتصال بتطبيق Google", "تعذّر — راجعي رابط config.js", false);
         row("الاتصال بتطبيق Google", "يعمل", true);
-        ["Events", "Visitors", "Scans", "Dashboard"].forEach((n) =>
+        ["Events", "Guests", "Artists", "Scans", "Dashboard"].forEach((n) =>
           row("ورقة " + n, r.sheets[n] ? "موجودة" : "ناقصة — شغّلي setup", !!r.sheets[n]),
         );
         row("المعرض الفعّال", r.event || "لا يوجد — أضيفي معرضاً", !!r.event);
+        if (r.event)
+          row(
+            "حالة المعرض",
+            r.event_open ? "مفتوح للتسجيل والدخول" : "مغلق تلقائياً (انتهى تاريخه)",
+            !!r.event_open,
+          );
         row("عدد المسجلين", String(r.visitors), true);
         row("عدد عمليات المسح", String(r.scans), true);
         row(
@@ -241,20 +287,37 @@
         $("ngp").value = "";
         load();
       };
+      let editId = null;
+      const FIELDS = ["n1", "n2", "dt", "de", "etm", "v1", "v2"];
+      const resetForm = () => {
+        editId = null;
+        FIELDS.forEach((i) => ($(i).value = ""));
+        $("fh").textContent = "معرض جديد";
+        $("sv").textContent = "حفظ وتفعيل";
+        $("cn").classList.add("hide");
+      };
+      $("cn").onclick = resetForm;
       $("sv").onclick = async () => {
         const e = $("er2");
         e.textContent = "";
         if (!$("n1").value.trim() || !$("n2").value.trim() || !$("dt").value)
-          return (e.textContent = "أكملي الاسمين والتاريخ");
+          return (e.textContent = "أكملي الاسمين وتاريخ البداية");
+        if ($("de").value && $("de").value < $("dt").value)
+          return (e.textContent = "تاريخ النهاية يجب ألا يسبق تاريخ البداية");
         $("sv").disabled = true;
-        const r = await api("save_event", {
+        const r = await api(editId ? "update_event" : "save_event", {
+          id: editId,
           name_ar: $("n1").value,
           name_en: $("n2").value,
           date: $("dt").value,
+          date_end: $("de").value,
+          time_text: $("etm").value,
+          venue_ar: $("v1").value,
+          venue_en: $("v2").value,
         });
         $("sv").disabled = false;
         if (!r.ok) return (e.textContent = "تعذّر الحفظ");
-        ["n1", "n2", "dt"].forEach((i) => ($(i).value = ""));
+        resetForm();
         load();
       };
       $("csv").onclick = async () => {
@@ -262,12 +325,12 @@
         if (!r.ok) return;
         const q = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
         const rows = [
-          ["type", "serial", "name", "phone", "email", "source", "registered", "checked_in"].join(
+          ["type", "serial", "name", "phone", "email", "source", "lang", "registered", "checked_in"].join(
             ",",
           ),
         ].concat(
           r.rows.map((x) =>
-            [x.type, AM.pad(x), x.name, x.phone, x.email, x.source, x.registered, x.checked_in]
+            [x.type, AM.pad(x), x.name, x.phone, x.email, x.source, x.lang, x.registered, x.checked_in]
               .map(q)
               .join(","),
           ),

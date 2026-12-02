@@ -10,6 +10,8 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="style.css" />
+      <link rel="icon" type="image/png" sizes="64x64" href="favicon.png" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   </head>
   <body class="staff">
     <header id="hbig"><img src="logo-teal.png" alt="بصمات فن" /></header>
@@ -34,12 +36,11 @@
       <section id="pick" class="panel hide">
         <h1>اختاري البوابة</h1>
         <p class="sub">
-          بوابة الضيوف لمسح بطاقات الزوار، وبوابة الفنانين لمسح بطاقات الفنانين المشاركين، والتسجيل
-          الفوري لزائر حضر دون تسجيل مسبق.
+          بوابة الضيوف لمسح بطاقات الزوار، وبوابة الفنانين لمسح بطاقات الفنانين المشاركين. دور
+          الموظف هو المسح فقط؛ من حضر دون تسجيل يسجّل بنفسه من ملصق QR عند المدخل.
         </p>
         <a class="btn" href="?type=guest">بوابة الضيوف</a>
         <a class="btn" href="?type=artist">بوابة الفنانين المشاركين</a>
-        <a class="btn l" href="walkin.html">التسجيل الفوري</a>
       </section>
 
       <section id="app" class="hide">
@@ -50,10 +51,9 @@
         </div>
         <div class="prog"><i id="pg"></i></div>
         <div class="cam"><div id="rd"></div></div>
-        <p class="hint">وجّهي الكاميرا إلى الباركود الكبير في وسط البطاقة</p>
+        <p class="hint">وجّهي الكاميرا إلى الباركود الموجود في البطاقة</p>
         <div class="err" id="er2"></div>
         <div class="acts">
-          <a class="btn l" href="walkin.html">تسجيل فوري</a>
           <a class="btn l" href="gate.html">تبديل البوابة</a>
         </div>
       </section>
@@ -176,6 +176,8 @@
             d.name,
             meta,
           );
+        else if (d.status === "closed")
+          flash("#555", ICON.bad, "المعرض مغلق<br>انتهى تاريخ الحدث", "", "");
         else flash("#b3261e", ICON.bad, "بطاقة غير صالحة", "", "");
         stats();
         setTimeout(() => (busy = false), 2600);

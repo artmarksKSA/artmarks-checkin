@@ -20,7 +20,10 @@
       mailed: "أُرسلت نسخة من البطاقة إلى بريدك",
       again: "تسجيل زائر آخر",
       hint: "على الآيفون: اختر «حفظ الصورة» من قائمة المشاركة.",
-      eN: "اكتب اسمك الحقيقي (اسمان على الأقل)",
+      eN: "اكتب اسمك الحقيقي بالحروف العربية فقط (اسمان على الأقل)",
+      eD: "انتهى المعرض، التسجيل مغلق",
+      phN: "مثال: سارة عبدالله الحربي",
+      gate: "اعرض هذه البطاقة عند البوابة ليمسحها فريق التنظيم.",
       eP: "رقم الجوال غير صحيح",
       eM: "البريد الإلكتروني غير صحيح",
       eC: "الرمز غير صحيح أو منتهي",
@@ -48,7 +51,10 @@
       mailed: "A copy was sent to your email",
       again: "Register another visitor",
       hint: "On iPhone: choose “Save Image” from the share sheet.",
-      eN: "Enter your real name (at least two words)",
+      eN: "Write your real name using English letters only (at least two words)",
+      eD: "The exhibition has ended. Registration is closed",
+      phN: "e.g. Sarah Abdullah Alharbi",
+      gate: "Show this pass at the gate so the team can scan it.",
       eP: "Invalid mobile number",
       eM: "Invalid email address",
       eC: "Wrong or expired code",
@@ -61,7 +67,9 @@
       sent: "We sent a verification code to ",
     },
   };
+  const SRC = new URLSearchParams(location.search).get("src") === "walkin" ? "walkin" : "online";
   let L = "ar",
+    ended = false,
     ev = null,
     last = null,
     nm,
@@ -73,6 +81,11 @@
     document.querySelectorAll("[data-i]").forEach((e) => (e.textContent = T[L][e.dataset.i]));
     $("ttl").textContent = T[L][ART ? "titleA" : "titleG"];
     $("lang").textContent = L == "ar" ? "EN" : "عربي";
+    const nmEl = $("nm");
+    nmEl.placeholder = T[L].phN;
+    nmEl.lang = L;
+    nmEl.dir = L == "ar" ? "rtl" : "ltr";
+    nmEl.value = A.nameFilter(nmEl.value, L); // اللغة المفروضة: يحذف أي حرف من لغة أخرى
     if (ev) $("evn").textContent = L == "ar" ? ev.name_ar : ev.name_en;
     if (last) A.drawCard($("cv"), last, L);
   }
@@ -80,15 +93,19 @@
     L = L == "ar" ? "en" : "ar";
     ui();
   };
-  const MAP = { closed: "eE", bad: "eN", acode: "eA", rate: "eR", busy: "eB", quota: "eQ" };
+  $("nm").addEventListener("input", (e) => {
+    const f = A.nameFilter(e.target.value, L);
+    if (f !== e.target.value) e.target.value = f;
+  });
+  const MAP = { closed: "eE", ended: "eD", bad: "eN", acode: "eA", rate: "eR", busy: "eB", quota: "eQ" };
   $("go").onclick = async () => {
     nm = A.clean.name($("nm").value);
     ph = A.clean.phone($("ph").value);
     em = A.clean.email($("em").value);
     const e = $("e1");
     e.textContent = "";
-    if (!ev) return (e.textContent = T[L].eE);
-    if (!A.okName(nm)) return (e.textContent = T[L].eN);
+    if (!ev) return (e.textContent = T[L][ended ? "eD" : "eE"]);
+    if (!A.okName(nm) || !A.nameLangOk(nm, L)) return (e.textContent = T[L].eN);
     if (!A.okPhone(ph)) return (e.textContent = T[L].eP);
     if (!A.okMail(em)) return (e.textContent = T[L].eM);
     if (ART && !$("ac").value.trim()) return (e.textContent = T[L].eA);
@@ -100,6 +117,7 @@
       lang: L,
       type: TYPE,
       acode: ART ? $("ac").value : "",
+      src: SRC,
     });
     $("go").disabled = false;
     if (!r.ok) return (e.textContent = T[L][MAP[r.err] || "eX"]);
@@ -111,10 +129,10 @@
     const e = $("e2");
     e.textContent = "";
     $("vf").disabled = true;
-    const r = await A.api("verify", { email: em, code: $("code").value });
+    const r = await A.api("verify", { email: em, code: $("code").value, type: TYPE });
     $("vf").disabled = false;
     if (!r.ok)
-      return (e.textContent = T[L][r.err == "closed" ? "eE" : r.err == "code" ? "eC" : "eX"]);
+      return (e.textContent = T[L][r.err == "closed" ? "eE" : r.err == "ended" ? "eD" : r.err == "code" ? "eC" : "eX"]);
     last = r.card;
     await A.drawCard($("cv"), last, L);
     $("s2").classList.add("hide");
@@ -163,7 +181,8 @@
     }
     const r = await A.api("event");
     ev = r.ok ? r.ev : null;
+    ended = !!(r.ok && r.ended);
     ui();
-    if (!ev) $("e1").textContent = T[L].eE;
+    if (!ev) $("e1").textContent = T[L][ended ? "eD" : "eE"];
   })();
 })();

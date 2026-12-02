@@ -4,149 +4,196 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#F1ECDA" />
-    <title>ArtMarks</title>
+    <title>ArtMarks | ملصق التسجيل الذاتي</title>
     <link
       href="https://fonts.googleapis.com/css2?family=Almarai:wght@300;400;700;800&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="style.css" />
-  </head>
-  <body class="staff">
-    <header><img src="logo-teal.png" alt="بصمات فن" /></header>
-    <main>
-      <section id="lg" class="panel">
-        <h1>تسجيل زائر عند المدخل</h1>
-        <p class="sub">
-          للزائر الذي حضر إلى المعرض دون تسجيل مسبق. يكتب الموظف بياناته هنا، فتظهر بطاقته ويُسجَّل
-          دخوله فوراً. يلزم رمز البوابة نفسه الذي أعطته الإدارة لموظفي المدخل.
-        </p>
-        <label>رمز البوابة (6 أرقام)</label><input id="pin" type="password" autocomplete="off" />
-        <div class="err" id="er"></div>
-        <button class="btn" id="in">دخول</button>
-      </section>
-      <section id="fm" class="panel hide">
-        <h1>بيانات الزائر</h1>
-        <p class="sub">
-          اكتب بيانات الزائر كما يعطيها لك. البريد اختياري: إن كتبته أُرسلت له نسخة من البطاقة.
-        </p>
-        <div class="seg">
-          <button id="tg" class="on">ضيف</button><button id="ta">فنان مشارك</button>
-        </div>
-        <label>الاسم الكامل</label><input id="nm" autocomplete="off" /> <label>رقم الجوال</label
-        ><input id="ph" type="tel" autocomplete="off" /> <label>البريد الإلكتروني (اختياري)</label
-        ><input id="em" type="email" autocomplete="off" />
-        <div class="err" id="e1"></div>
-        <button class="btn" id="go">تسجيل وإصدار البطاقة</button>
-        <a class="btn l" href="gate.html">العودة إلى البوابة</a>
-      </section>
-      <section id="rs" class="panel hide">
-        <div class="ok" id="msg"></div>
-        <canvas id="cv"></canvas>
-        <div class="seg"><button id="cl">البطاقة بالإنجليزية</button></div>
-        <button class="btn" id="dl">حفظ البطاقة</button>
-        <button class="btn l" id="sh">مشاركة / واتساب</button>
-        <button class="btn l hide" id="ml">إرسال إلى البريد</button>
-        <div class="ok" id="mm"></div>
-        <div class="err" id="e3"></div>
-        <button class="btn l" id="nw">زائر جديد</button>
-      </section>
-    </main>
-    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-    <script src="config.js"></script>
-    <script src="common.js"></script>
-    <script>
-      const $ = (i) => document.getElementById(i),
-        A = AM;
-      let pin = sessionStorage.getItem("pin") || "",
-        type = "guest",
-        last = null,
-        CL = "ar",
-        hasMail = false;
-      async function enter() {
-        const r = await A.api("stats", { pin });
-        if (!r.ok) {
-          sessionStorage.removeItem("pin");
-          $("er").textContent =
-            r.err === "net" ? "تعذّر الاتصال بتطبيق Google. أبلغي الإدارة." : "الرمز غير صحيح";
-          return;
-        }
-        $("lg").classList.add("hide");
-        $("fm").classList.remove("hide");
+    <style>
+      body {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
       }
-      $("in").onclick = () => {
-        $("er").textContent = "";
-        pin = $("pin").value.trim();
-        sessionStorage.setItem("pin", pin);
-        enter();
-      };
-      $("tg").onclick = () => {
-        type = "guest";
-        $("tg").classList.add("on");
-        $("ta").classList.remove("on");
-      };
-      $("ta").onclick = () => {
-        type = "artist";
-        $("ta").classList.add("on");
-        $("tg").classList.remove("on");
-      };
-      $("go").onclick = async () => {
-        const nm = A.clean.name($("nm").value),
-          ph = A.clean.phone($("ph").value),
-          em = A.clean.email($("em").value),
-          e = $("e1");
-        e.textContent = "";
-        if (!A.okName(nm)) return (e.textContent = "اكتبي الاسم كاملاً (اسمان على الأقل)");
-        if (!A.okPhone(ph)) return (e.textContent = "رقم الجوال غير صحيح");
-        if (em && !A.okMail(em)) return (e.textContent = "البريد الإلكتروني غير صحيح");
-        $("go").disabled = true;
-        const r = await A.api("walkin", { pin, name: nm, phone: ph, email: em, type });
-        $("go").disabled = false;
-        if (!r.ok)
-          return (e.textContent =
-            r.err == "closed"
-              ? "لا يوجد معرض مفعّل"
-              : r.err == "bad"
-                ? "تحقق من البيانات"
-                : "تعذّر التسجيل، حاول مجدداً");
-        last = r.card;
-        hasMail = r.email;
-        CL = "ar";
-        $("cl").textContent = "البطاقة بالإنجليزية";
-        $("msg").textContent =
-          (r.existing ? "مسجّل مسبقاً — " : "") + "تم تسجيل الدخول: " + r.card.name;
-        $("ml").classList.toggle("hide", !hasMail);
-        await A.drawCard($("cv"), last, CL);
-        $("fm").classList.add("hide");
-        $("rs").classList.remove("hide");
-      };
-      $("cl").onclick = async () => {
-        CL = CL === "ar" ? "en" : "ar";
-        $("cl").textContent = CL === "ar" ? "البطاقة بالإنجليزية" : "البطاقة بالعربية";
-        await A.drawCard($("cv"), last, CL);
-      };
-      $("dl").onclick = () => A.download($("cv"), last);
-      $("sh").onclick = () => A.share($("cv"), last, CL);
-      $("ml").onclick = async () => {
-        $("ml").disabled = true;
-        const r = await A.mailCard($("cv"), last);
-        if (r.ok) {
-          $("mm").textContent = "أُرسلت البطاقة إلى البريد";
-          $("ml").classList.add("hide");
-        } else {
-          $("ml").disabled = false;
-          $("e3").textContent = "تعذّر الإرسال";
+      .poster {
+        position: relative;
+        z-index: 1;
+        width: min(560px, 100%);
+        margin: 18px auto 0;
+        text-align: center;
+        padding: 0 16px;
+      }
+      .poster img.logo {
+        height: 200px;
+        display: block;
+        margin: 0 auto 6px;
+      }
+      .poster h1 {
+        font-size: 2.1rem;
+        margin: 6px 0 2px;
+      }
+      .poster .en {
+        font-size: 1.15rem;
+        color: var(--soft);
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        margin: 0 0 18px;
+        direction: ltr;
+      }
+      .qrbox {
+        background: #fff;
+        border-radius: 28px;
+        padding: 18px;
+        display: inline-block;
+        box-shadow: 0 14px 40px #03515730;
+        border-top: 8px solid var(--t);
+      }
+      .qrbox canvas {
+        display: block;
+        width: min(380px, 78vw);
+        height: auto;
+        box-shadow: none;
+        margin: 0;
+        border-radius: 0;
+      }
+      .steps {
+        list-style: none;
+        margin: 22px 0 6px;
+        padding: 0;
+        display: grid;
+        gap: 10px;
+        text-align: start;
+      }
+      .steps li {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        background: #ffffffb3;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 10px 14px;
+        font-weight: 700;
+      }
+      .steps b {
+        flex: none;
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        background: var(--t);
+        color: #fff;
+        display: grid;
+        place-items: center;
+      }
+      .steps small {
+        display: block;
+        font-weight: 300;
+        color: var(--soft);
+        direction: ltr;
+        text-align: start;
+      }
+      .url {
+        direction: ltr;
+        color: var(--soft);
+        font-size: 0.85rem;
+        margin-top: 12px;
+        word-break: break-all;
+      }
+      .bar {
+        position: relative;
+        z-index: 1;
+        width: min(560px, 100%);
+        padding: 20px 16px 30px;
+      }
+      @media print {
+        @page {
+          size: A4 portrait;
+          margin: 10mm;
         }
-      };
-      $("nw").onclick = () => {
-        last = null;
-        ["nm", "ph", "em"].forEach((i) => ($(i).value = ""));
-        $("mm").textContent = "";
-        $("e3").textContent = "";
-        $("ml").disabled = false;
-        $("rs").classList.add("hide");
-        $("fm").classList.remove("hide");
-      };
-      if (pin) enter();
+        body::before,
+        body::after,
+        .bar {
+          display: none !important;
+        }
+        .poster {
+          width: 100%;
+          margin: 0;
+        }
+        .poster img.logo {
+          height: 60mm;
+        }
+        .poster h1 {
+          font-size: 30pt;
+        }
+        .qrbox canvas {
+          width: 110mm;
+        }
+        .steps li {
+          font-size: 15pt;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="poster">
+      <img class="logo" src="logo-teal.png" alt="بصمات فن" />
+      <h1>سجّل بنفسك وادخل</h1>
+      <p class="en">REGISTER YOURSELF · THEN ENTER</p>
+      <div class="qrbox"><canvas id="qr"></canvas></div>
+      <ol class="steps">
+        <li>
+          <b>1</b>
+          <div>
+            امسح الرمز بكاميرا جوالك وسجّل بياناتك
+            <small>Scan the code with your phone camera and register</small>
+          </div>
+        </li>
+        <li>
+          <b>2</b>
+          <div>
+            أدخل رمز التحقق الذي وصلك على بريدك لتظهر بطاقتك
+            <small>Enter the code we email you to get your pass</small>
+          </div>
+        </li>
+        <li>
+          <b>3</b>
+          <div>
+            اعرض بطاقتك عند البوابة ليمسحها فريق التنظيم
+            <small>Show your pass at the gate to be scanned</small>
+          </div>
+        </li>
+      </ol>
+      <div class="url" id="u"></div>
+    </div>
+    <div class="bar">
+      <p class="sub">
+        اطبعي هذه الصفحة وعلّقيها عند المدخل. الزائر يسجّل بنفسه من جواله، وموظف البوابة يمسح البطاقة
+        فقط (لا يكتب أي بيانات). يُسجَّل المصدر في الجدول بعلامة «تسجيل ذاتي عند المدخل».
+      </p>
+      <button class="btn" onclick="window.print()">طباعة الملصق</button>
+      <a class="btn l" href="links.html">العودة إلى الروابط</a>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+    <script>
+      // QR بمواصفات احترافية: تصحيح أخطاء Q، هامش هادئ 4 وحدات، وحدة صحيحة بالبكسل
+      const url = new URL("index.html?src=walkin", location.href).href;
+      document.getElementById("u").textContent = url;
+      const q = qrcode(0, "Q");
+      q.addData(url);
+      q.make();
+      const n = q.getModuleCount(),
+        quiet = 4,
+        m = Math.max(6, Math.floor(900 / (n + quiet * 2))),
+        S = (n + quiet * 2) * m,
+        cv = document.getElementById("qr"),
+        x = cv.getContext("2d");
+      cv.width = cv.height = S;
+      x.fillStyle = "#fff";
+      x.fillRect(0, 0, S, S);
+      x.fillStyle = "#06211E";
+      for (let r = 0; r < n; r++)
+        for (let c = 0; c < n; c++)
+          if (q.isDark(r, c)) x.fillRect((c + quiet) * m, (r + quiet) * m, m, m);
     </script>
   </body>
 </html>
