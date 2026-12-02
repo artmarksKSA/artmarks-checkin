@@ -1,4 +1,4 @@
-// ArtMarks check-in backend v3 — Google Sheet in your Drive = database
+// ArtMarks check-in backend v3.1 — Google Sheet in your Drive = database
 // الملفات: Code.gs (هذا الملف) + Logo.gs (شعار الإيميل). الصقيهما معاً في Apps Script.
 const P = PropertiesService.getScriptProperties();
 const SS = () => SpreadsheetApp.getActive();
@@ -270,7 +270,7 @@ function setup() {
   MailApp.getRemainingDailyQuota();
 }
 function doGet() {
-  return ContentService.createTextOutput("ArtMarks check-in API v3");
+  return ContentService.createTextOutput("ArtMarks check-in API v3.1");
 }
 function doPost(e) {
   let o;
@@ -278,7 +278,7 @@ function doPost(e) {
     o = route(JSON.parse(e.postData.contents));
   } catch (x) {
     console.error(String((x && x.stack) || x)); // يظهر في «عمليات التنفيذ» داخل Apps Script
-    o = { ok: false, err: "server" };
+    o = { ok: false, err: "server", msg: String((x && x.message) || x).slice(0, 160) };
   }
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(
     ContentService.MimeType.JSON,
@@ -584,6 +584,7 @@ const detailRows = (rows) =>
 function logoBlob() {
   return Utilities.newBlob(Utilities.base64Decode(LOGO_B64), "image/png", "logo.png");
 }
+let LAST_ERR = "";
 function mail(to, subject, body, att, html) {
   const k = P.getProperty("BREVO_KEY");
   if (k) {
@@ -615,12 +616,31 @@ function mail(to, subject, body, att, html) {
   }
   const o = { to: to, subject: subject, body: body, name: "ArtMarks | بصمات فن" };
   if (html) {
-    o.htmlBody = html.replace(/\{\{LOGO\}\}/g, "cid:logo");
-    o.inlineImages = { logo: logoBlob() };
+    let lb = null;
+    try {
+      lb = logoBlob();
+    } catch (e) {
+      LAST_ERR = "logo: " + String((e && e.message) || e).slice(0, 80);
+    }
+    if (lb) {
+      o.htmlBody = html.replace(/\{\{LOGO\}\}/g, "cid:logo");
+      o.inlineImages = { logo: lb };
+    } else {
+      // بلا شعار مضمّن: نرسل الإيميل بنص الاسم بدل الصورة بدل أن يفشل الإرسال كله
+      o.htmlBody = html.replace(
+        /<img[^>]*\{\{LOGO\}\}[^>]*>/,
+        '<div style="font-family:' + FONT + ';font-size:22px;font-weight:700;color:#035157;text-align:center">بصمات فن | ArtMarks</div>',
+      );
+    }
   }
   if (att)
     o.attachments = [Utilities.newBlob(Utilities.base64Decode(att.b64), "image/png", att.name)];
-  MailApp.sendEmail(o);
+  try {
+    MailApp.sendEmail(o);
+  } catch (e) {
+    LAST_ERR = "mail: " + String((e && e.message) || e).slice(0, 140);
+    return false;
+  }
   return true;
 }
 function throttle(c) {
@@ -689,7 +709,7 @@ function sendCode(d) {
         para("<span style='color:#2f7f85;font-size:13px'>Valid for 10 minutes. If you did not request it, please ignore this message.</span>"),
     ),
   );
-  return ok ? { ok: true } : { ok: false, err: "mail" };
+  return ok ? { ok: true } : { ok: false, err: "mail", msg: LAST_ERR };
 }
 function verify(d) {
   const email = String(d.email || "")
@@ -819,7 +839,7 @@ function cardMail(d) {
           ),
         );
         if (ok) sh.getRange(i + 1, 11).setValue(new Date());
-        return ok ? { ok: true } : { ok: false, err: "mail" };
+        return ok ? { ok: true } : { ok: false, err: "mail", msg: LAST_ERR };
       }
     }
     return { ok: false, err: "bad" };
