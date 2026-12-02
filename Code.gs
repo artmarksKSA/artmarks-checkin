@@ -1,7 +1,14 @@
-// ArtMarks check-in backend v2 — Google Sheet in your Drive = database
+// ArtMarks check-in backend v3 — Google Sheet in your Drive = database
+// الملفات: Code.gs (هذا الملف) + Logo.gs (شعار الإيميل). الصقيهما معاً في Apps Script.
 const P = PropertiesService.getScriptProperties();
 const SS = () => SpreadsheetApp.getActive();
+const TZ = "Asia/Riyadh"; // توقيت الرياض ثابت (لا توقيت صيفي)
+const GRACE_H = 6; // يبقى المعرض مفتوحاً حتى 6 صباح اليوم التالي لتاريخه ثم يُغلق تلقائياً
 const NAME = /^[\p{L}\p{M}'.\-]+( [\p{L}\p{M}'.\-]+)+$/u;
+const NAME_LANG = {
+  ar: /^[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF' .\-]+$/,
+  en: /^[A-Za-z\u00C0-\u024F' .\-]+$/,
+};
 const BAD = [
   "mailinator.com",
   "tempmail.com",
@@ -19,6 +26,12 @@ const okName = (n) =>
   n.length <= 60 &&
   n.split(" ").every((w) => w.length >= 2) &&
   !/(.)\1{3,}/u.test(n);
+const okNameLang = (n, lang) => okName(n) && (NAME_LANG[lang] || NAME_LANG.ar).test(n);
+const latinDigits = (v) =>
+  String(v).replace(/[٠-٩۰-۹]/g, (d) => {
+    const i = "٠١٢٣٤٥٦٧٨٩".indexOf(d);
+    return String(i >= 0 ? i : "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
+  });
 const okPhone = (p) => {
   const d = p.replace(/\D/g, "");
   return (
@@ -28,10 +41,27 @@ const okPhone = (p) => {
     !(/^05/.test(p) && p.length != 10)
   );
 };
-const okMail = (e) =>
-  /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) && e.length <= 80 && !BAD.includes(e.split("@")[1]);
+const okMail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) && e.length <= 80 && !BAD.includes(e.split("@")[1]);
 const rnd = (n) => Utilities.getUuid().replace(/-/g, "").slice(0, n);
-const EV_H = ["id", "name_ar", "name_en", "event_date", "active", "seq_guest", "seq_artist"];
+const esc = (s) =>
+  String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+const EV_H = [
+  "id",
+  "name_ar",
+  "name_en",
+  "event_date",
+  "active",
+  "seq_guest",
+  "seq_artist",
+  "date_end",
+  "time_text",
+  "venue_ar",
+  "venue_en",
+];
 const VI_H = [
   "event_id",
   "serial",
@@ -44,9 +74,24 @@ const VI_H = [
   "type",
   "source",
   "card_mailed",
+  "lang",
 ];
 const isT = (v) => v === true || String(v).toUpperCase() === "TRUE";
 const typeOf = (r) => (String(r[8] || "guest") === "artist" ? "artist" : "guest");
+// ورقة مستقلة لكل نوع: Guests للضيوف و Artists للفنانين (نفس الأعمدة)
+const SHN = { guest: "Guests", artist: "Artists" };
+const TYPES = ["guest", "artist"];
+const visSheet = (type) => sheetOf(SHN[type], VI_H);
+// يبحث عن تذكرة في الورقتين ويُرجع { sh, i, row, type }
+function findTicket(ev, t) {
+  for (const type of TYPES) {
+    const sh = visSheet(type),
+      v = sh.getDataRange().getValues();
+    for (let i = 1; i < v.length; i++)
+      if (String(v[i][5]) === t && String(v[i][0]) === ev.id) return { sh, i, row: v[i], type };
+  }
+  return null;
+}
 
 const SC_H = ["time", "event_id", "gate", "ticket", "status", "name", "serial", "type"];
 function sheetOf(name, headers) {
@@ -74,8 +119,7 @@ function logScan(ev, gate, t, status, row) {
 }
 function buildDashboard() {
   const s = SS();
-  if (s.getSheetByName("Dashboard")) return;
-  const d = s.insertSheet("Dashboard", 0);
+  const d = s.getSheetByName("Dashboard") || s.insertSheet("Dashboard", 0);
   const rows = [
     ["لوحة المتابعة (تُحدَّث تلقائياً)", "", "", ""],
     ["", "", "", ""],
@@ -90,33 +134,63 @@ function buildDashboard() {
     ["", "المسجلون", "الداخلون", "المتبقون"],
     [
       "الضيوف",
-      '=COUNTIFS(Visitors!A:A,$B$4,Visitors!I:I,"guest")',
-      '=COUNTIFS(Visitors!A:A,$B$4,Visitors!I:I,"guest",Visitors!H:H,"<>")',
+      "=COUNTIFS(Guests!A:A,$B$4)",
+      '=COUNTIFS(Guests!A:A,$B$4,Guests!H:H,"<>")',
       "=B7-C7",
     ],
     [
       "الفنانون",
-      '=COUNTIFS(Visitors!A:A,$B$4,Visitors!I:I,"artist")',
-      '=COUNTIFS(Visitors!A:A,$B$4,Visitors!I:I,"artist",Visitors!H:H,"<>")',
+      "=COUNTIFS(Artists!A:A,$B$4)",
+      '=COUNTIFS(Artists!A:A,$B$4,Artists!H:H,"<>")',
       "=B8-C8",
     ],
     ["الإجمالي", "=B7+B8", "=C7+C8", "=D7+D8"],
     ["", "", "", ""],
-    ["تسجيل فوري عند المدخل", '=COUNTIFS(Visitors!A:A,$B$4,Visitors!J:J,"walkin")', "", ""],
+    ["تسجيل ذاتي عند المدخل (ملصق QR)", '=COUNTIFS(Guests!A:A,$B$4,Guests!J:J,"walkin")', "", ""],
     ["بطاقات مكررة (مُسحت سابقاً)", '=COUNTIFS(Scans!B:B,$B$4,Scans!E:E,"duplicate")', "", ""],
     ["بطاقات في بوابة خاطئة", '=COUNTIFS(Scans!B:B,$B$4,Scans!E:E,"wrong_gate")', "", ""],
     ["بطاقات غير صالحة", '=COUNTIFS(Scans!B:B,$B$4,Scans!E:E,"invalid")', "", ""],
   ];
   d.getRange(1, 1, rows.length, 4).setValues(rows);
 }
+// ترحيل مرة واحدة: ورقة Visitors القديمة (ضيوف + فنانون) ← Guests و Artists
+function migrateVisitors() {
+  const s = SS(),
+    old = s.getSheetByName("Visitors");
+  const art = s.getSheetByName("Artists");
+  // ورقة Artists من الإصدار السابق كانت معادلة عرض (FILTER): نفرّغها لتصير ورقة بيانات حقيقية
+  if (art && String(art.getRange("A2").getFormula ? art.getRange("A2").getFormula() : "").indexOf("FILTER") > -1)
+    art.clear();
+  visSheet("guest");
+  visSheet("artist");
+  if (!old) return;
+  const g = visSheet("guest"),
+    a = visSheet("artist"),
+    pad = (r) => {
+      const x = r.slice(0, VI_H.length);
+      while (x.length < VI_H.length) x.push("");
+      return x;
+    },
+    rows = old
+      .getDataRange()
+      .getValues()
+      .slice(1)
+      .filter((r) => String(r[0]) !== "");
+  const gr = rows.filter((r) => typeOf(r) === "guest").map(pad),
+    ar = rows.filter((r) => typeOf(r) === "artist").map(pad);
+  if (gr.length) g.getRange(g.getLastRow() + 1, 1, gr.length, VI_H.length).setValues(gr);
+  if (ar.length) a.getRange(a.getLastRow() + 1, 1, ar.length, VI_H.length).setValues(ar);
+  old.setName("Visitors_old_backup"); // لا نحذف بيانات أحد: تبقى نسخة احتياطية
+}
 function styleSheets() {
   const S = SS();
   try {
-    S.setSpreadsheetTimeZone("Asia/Riyadh");
+    S.setSpreadsheetTimeZone(TZ);
   } catch (e) {}
   const cfg = {
-    Events: [EV_H.length, [260, 220, 260, 110, 70, 90, 90]],
-    Visitors: [VI_H.length, [260, 70, 190, 130, 220, 260, 150, 150, 70, 90, 150]],
+    Events: [EV_H.length, [260, 220, 260, 110, 70, 90, 90, 110, 170, 200, 200]],
+    Guests: [VI_H.length, [260, 70, 190, 130, 220, 260, 150, 150, 70, 90, 150, 60]],
+    Artists: [VI_H.length, [260, 70, 190, 130, 220, 260, 150, 150, 70, 90, 150, 60]],
     Scans: [SC_H.length, [150, 260, 70, 260, 110, 190, 70, 70]],
   };
   Object.keys(cfg).forEach((name) => {
@@ -124,24 +198,26 @@ function styleSheets() {
       const sh = S.getSheetByName(name);
       if (!sh) return;
       sh.getRange(1, 1, 1, cfg[name][0])
-        .setBackground("#035157")
+        .setBackground(name === "Artists" ? "#06211E" : "#035157")
         .setFontColor("#ffffff")
         .setFontWeight("bold")
         .setHorizontalAlignment("center");
       sh.setFrozenRows(1);
       cfg[name][1].forEach((w, i) => sh.setColumnWidth(i + 1, w));
-      sh.setTabColor("#035157");
+      sh.setTabColor(name === "Artists" ? "#06211E" : "#035157");
     } catch (e) {}
   });
-  try {
-    const v = S.getSheetByName("Visitors");
-    const rule = SpreadsheetApp.newConditionalFormatRule()
-      .whenFormulaSatisfied('=$H2<>""')
-      .setBackground("#e3f1e6")
-      .setRanges([v.getRange("A2:K2000")])
-      .build();
-    v.setConditionalFormatRules([rule]);
-  } catch (e) {}
+  ["Guests", "Artists"].forEach((n) => {
+    try {
+      const v = S.getSheetByName(n);
+      const rule = SpreadsheetApp.newConditionalFormatRule()
+        .whenFormulaSatisfied('=$H2<>""')
+        .setBackground("#e3f1e6")
+        .setRanges([v.getRange("A2:L2000")])
+        .build();
+      v.setConditionalFormatRules([rule]);
+    } catch (e) {}
+  });
   try {
     const d = S.getSheetByName("Dashboard");
     [260, 220, 120, 120].forEach((w, i) => d.setColumnWidth(i + 1, w));
@@ -156,15 +232,19 @@ function styleSheets() {
 function setup() {
   const s = SS();
   const ev = s.getSheetByName("Events") || s.insertSheet("Events");
-  const vi = s.getSheetByName("Visitors") || s.insertSheet("Visitors");
   ev.getRange(1, 1, 1, EV_H.length).setValues([EV_H]);
-  vi.getRange(1, 1, 1, VI_H.length).setValues([VI_H]);
   ev.getRange("A:D").setNumberFormat("@");
-  vi.getRange("A:A").setNumberFormat("@");
-  vi.getRange("C:F").setNumberFormat("@");
-  vi.getRange("I:J").setNumberFormat("@");
-  vi.getRange("G:H").setNumberFormat("yyyy-mm-dd hh:mm:ss");
-  vi.getRange("K:K").setNumberFormat("yyyy-mm-dd hh:mm:ss");
+  migrateVisitors();
+  TYPES.forEach((t) => {
+    const vi = visSheet(t);
+    vi.getRange(1, 1, 1, VI_H.length).setValues([VI_H]);
+    vi.getRange("A:A").setNumberFormat("@");
+    vi.getRange("C:F").setNumberFormat("@");
+    vi.getRange("I:J").setNumberFormat("@");
+    vi.getRange("L:L").setNumberFormat("@");
+    vi.getRange("G:H").setNumberFormat("yyyy-mm-dd hh:mm:ss");
+    vi.getRange("K:K").setNumberFormat("yyyy-mm-dd hh:mm:ss");
+  });
   const sc = sheetOf("Scans", SC_H);
   sc.getRange(1, 1, 1, SC_H.length).setValues([SC_H]);
   sc.getRange("B:D").setNumberFormat("@");
@@ -190,13 +270,14 @@ function setup() {
   MailApp.getRemainingDailyQuota();
 }
 function doGet() {
-  return ContentService.createTextOutput("ArtMarks check-in API v2");
+  return ContentService.createTextOutput("ArtMarks check-in API v3");
 }
 function doPost(e) {
   let o;
   try {
     o = route(JSON.parse(e.postData.contents));
   } catch (x) {
+    console.error(String((x && x.stack) || x)); // يظهر في «عمليات التنفيذ» داخل Apps Script
     o = { ok: false, err: "server" };
   }
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(
@@ -204,29 +285,41 @@ function doPost(e) {
   );
 }
 const ft = (v) =>
-  v instanceof Date
-    ? Utilities.formatDate(v, Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm:ss")
-    : String(v || "");
-const fd = (v) =>
-  v instanceof Date
-    ? Utilities.formatDate(v, Session.getScriptTimeZone(), "yyyy-MM-dd")
-    : String(v);
+  v instanceof Date ? Utilities.formatDate(v, TZ, "yyyy-MM-dd HH:mm:ss") : String(v || "");
+const fd = (v) => (v instanceof Date ? Utilities.formatDate(v, TZ, "yyyy-MM-dd") : String(v));
+// نهاية المعرض: بعد تاريخه بيوم + فترة سماح (GRACE_H) بتوقيت الرياض
+const endsAt = (dateStr) => new Date(dateStr + "T00:00:00+03:00").getTime() + (24 + GRACE_H) * 3600 * 1000;
 function evObj(v, i) {
+  const dt = fd(v[3]),
+    de = v[7] ? fd(v[7]) : "",
+    last = de && de >= dt ? de : dt; // يُغلق بعد آخر يوم من المعرض (تاريخ النهاية إن وُجد)
   return {
     row: i + 1,
     id: String(v[0]),
     name_ar: v[1],
     name_en: v[2],
-    event_date: fd(v[3]),
+    event_date: dt,
+    date_end: de,
+    time_text: String(v[8] || ""),
+    venue_ar: String(v[9] || ""),
+    venue_en: String(v[10] || ""),
     active: isT(v[4]),
+    open: !isNaN(endsAt(last)) && Date.now() < endsAt(last),
     seq: { guest: Number(v[5]) || 0, artist: Number(v[6]) || 0 },
   };
 }
-function activeEvent() {
+// المعرض المُفعَّل في الجدول (حتى لو انتهى تاريخه) — للأعداد والتصدير بعد الحدث
+function flagEvent() {
   const v = SS().getSheetByName("Events").getDataRange().getValues();
   for (let i = 1; i < v.length; i++) if (isT(v[i][4])) return evObj(v[i], i);
   return null;
 }
+// المعرض المفتوح فعلاً: مُفعَّل ولم ينتهِ تاريخه (التسجيل والمسح يعتمدان عليه)
+function activeEvent() {
+  const e = flagEvent();
+  return e && e.open ? e : null;
+}
+const closedErr = () => (flagEvent() ? "ended" : "closed");
 function cardOf(ev, r) {
   return {
     name: r[2],
@@ -236,6 +329,10 @@ function cardOf(ev, r) {
     name_ar: ev.name_ar,
     name_en: ev.name_en,
     event_date: ev.event_date,
+    date_end: ev.date_end,
+    time_text: ev.time_text,
+    venue_ar: ev.venue_ar,
+    venue_en: ev.venue_en,
   };
 }
 function nextSerial(ev, type) {
@@ -251,10 +348,20 @@ function route(d) {
   const a = d.a,
     c = CacheService.getScriptCache();
   if (a === "event") {
-    const ev = activeEvent();
+    const ev = activeEvent(),
+      fe = ev ? null : flagEvent();
     return {
       ok: true,
-      ev: ev && { name_ar: ev.name_ar, name_en: ev.name_en, event_date: ev.event_date },
+      ev: ev && {
+        name_ar: ev.name_ar,
+        name_en: ev.name_en,
+        event_date: ev.event_date,
+        date_end: ev.date_end,
+        time_text: ev.time_text,
+        venue_ar: ev.venue_ar,
+        venue_en: ev.venue_en,
+      },
+      ended: !!(fe && !fe.open),
     };
   }
   if (a === "send_code") return sendCode(d);
@@ -270,7 +377,6 @@ function route(d) {
   if (a === "login") return { ok: true, role: admin ? "admin" : "gate" };
   if (a === "checkin") return checkin(String(d.ticket || ""), String(d.gate || ""));
   if (a === "stats") return stats();
-  if (a === "walkin") return walkin(d);
   if (!admin) return { ok: false, err: "auth" };
   const sh = SS().getSheetByName("Events");
   if (a === "events") {
@@ -284,7 +390,12 @@ function route(d) {
         name_ar: x.name_ar,
         name_en: x.name_en,
         event_date: x.event_date,
+        date_end: x.date_end,
+        time_text: x.time_text,
+        venue_ar: x.venue_ar,
+        venue_en: x.venue_en,
         active: x.active,
+        ended: !x.open,
         seq: x.seq,
       }));
     return {
@@ -307,18 +418,21 @@ function route(d) {
   if (a === "health") {
     const S = SS(),
       sheets = {};
-    ["Events", "Visitors", "Scans", "Dashboard"].forEach(
+    ["Events", "Guests", "Artists", "Scans", "Dashboard"].forEach(
       (n) => (sheets[n] = !!S.getSheetByName(n)),
     );
-    const ev = activeEvent(),
-      vi = S.getSheetByName("Visitors"),
-      sc = S.getSheetByName("Scans");
+    const ev = flagEvent(),
+      sc = S.getSheetByName("Scans"),
+      cnt = (n) => (S.getSheetByName(n) ? Math.max(0, S.getSheetByName(n).getLastRow() - 1) : 0);
     return {
       ok: true,
-      version: "2.1",
+      version: "3.1",
       sheets: sheets,
       event: ev ? ev.name_ar : null,
-      visitors: vi ? Math.max(0, vi.getLastRow() - 1) : 0,
+      event_open: ev ? ev.open : false,
+      visitors: cnt("Guests") + cnt("Artists"),
+      guests: cnt("Guests"),
+      artists: cnt("Artists"),
       scans: sc ? Math.max(0, sc.getLastRow() - 1) : 0,
       quota: MailApp.getRemainingDailyQuota(),
       brevo: !!P.getProperty("BREVO_KEY"),
@@ -335,8 +449,13 @@ function route(d) {
     if (!throttle(c)) return { ok: false, err: "busy" };
     const sent = mail(
       to,
-      "ArtMarks | اختبار الإرسال",
+      "ArtMarks | اختبار الإرسال · Test message",
       "هذه رسالة اختبار من نظام الدخول إلى معرض بصمات فن. إن وصلتك فالإرسال يعمل.\n\nThis is a test message from the ArtMarks check-in system. If you received it, email sending works.",
+      null,
+      emailShell(
+        "<p style='margin:0 0 10px;font-size:18px;font-weight:700;color:#035157'>رسالة اختبار</p><p style='margin:0'>هذه رسالة اختبار من نظام الدخول إلى معرض بصمات فن. إن وصلتك فالإرسال يعمل.</p>",
+        "<p style='margin:0 0 10px;font-size:17px;font-weight:700;color:#035157'>Test message</p><p style='margin:0'>This is a test message from the ArtMarks check-in system. If you received it, email sending works.</p>",
+      ),
     );
     return sent ? { ok: true } : { ok: false, err: "mail" };
   }
@@ -347,14 +466,30 @@ function route(d) {
     P.setProperty("GATE_PIN", c);
     return { ok: true, gate_pin: c };
   }
-  if (a === "save_event") {
+  if (a === "save_event" || a === "update_event") {
     const n1 = String(d.name_ar || "").trim(),
       n2 = String(d.name_en || "").trim(),
-      dt = String(d.date || "");
+      dt = String(d.date || ""),
+      de = String(d.date_end || "").trim(),
+      tm = String(d.time_text || "").trim().slice(0, 60),
+      v1 = String(d.venue_ar || "").trim().slice(0, 80),
+      v2 = String(d.venue_en || "").trim().slice(0, 80);
     if (!n1 || !n2 || !/^\d{4}-\d{2}-\d{2}$/.test(dt)) return { ok: false, err: "bad" };
+    if (de && (!/^\d{4}-\d{2}-\d{2}$/.test(de) || de < dt)) return { ok: false, err: "bad" };
+    if (a === "update_event") {
+      // تعديل بيانات معرض موجود (الاسم، التواريخ، الوقت، المكان) دون المساس بالتسلسل أو التفعيل
+      const v = sh.getDataRange().getValues();
+      for (let i = 1; i < v.length; i++)
+        if (String(v[i][0]) === String(d.id)) {
+          sh.getRange(i + 1, 2, 1, 3).setValues([[n1, n2, dt]]);
+          sh.getRange(i + 1, 8, 1, 4).setValues([[de, tm, v1, v2]]);
+          return { ok: true };
+        }
+      return { ok: false, err: "bad" };
+    }
     const n = sh.getLastRow();
     if (n > 1) sh.getRange(2, 5, n - 1, 1).setValue(false);
-    sh.appendRow([Utilities.getUuid(), n1, n2, dt, true, 0, 0]);
+    sh.appendRow([Utilities.getUuid(), n1, n2, dt, true, 0, 0, de, tm, v1, v2]);
     return { ok: true };
   }
   if (a === "activate") {
@@ -368,31 +503,91 @@ function route(d) {
     return { ok: f };
   }
   if (a === "visitors") {
-    const ev = activeEvent();
+    const ev = flagEvent(); // يعمل حتى بعد انتهاء تاريخ المعرض لتنزيل القائمة
     if (!ev) return { ok: true, rows: [] };
-    const rows = SS()
-      .getSheetByName("Visitors")
-      .getDataRange()
-      .getValues()
-      .slice(1)
-      .filter((r) => String(r[0]) === ev.id)
-      .map((r) => ({
-        type: typeOf(r),
-        serial: r[1],
-        name: r[2],
-        phone: r[3],
-        email: r[4],
-        source: r[9] || "online",
-        registered: ft(r[6]),
-        checked_in: ft(r[7]),
-      }));
+    const rows = [];
+    TYPES.forEach((type) =>
+      visSheet(type)
+        .getDataRange()
+        .getValues()
+        .slice(1)
+        .filter((r) => String(r[0]) === ev.id)
+        .forEach((r) =>
+          rows.push({
+            type: type,
+            serial: r[1],
+            name: r[2],
+            phone: r[3],
+            email: r[4],
+            source: r[9] || "online",
+            lang: r[11] || "",
+            registered: ft(r[6]),
+            checked_in: ft(r[7]),
+          }),
+        ),
+    );
     return { ok: true, rows };
   }
   return { ok: false, err: "auth" };
 }
-function mail(to, subject, body, att) {
+
+/* ================= الإيميل ================= */
+const FONT = "Tahoma,'Segoe UI',Arial,sans-serif";
+// قالب موحّد: شعار، شريط تيل، عربي (يمين) ثم إنجليزي (يسار)، تذييل
+function emailShell(arHtml, enHtml) {
+  const logo =
+    '<img src="{{LOGO}}" width="104" alt="ArtMarks | بصمات فن" style="display:block;margin:0 auto;border:0;outline:0">';
+  return (
+    '<!doctype html><html><body style="margin:0;padding:0;background:#F1ECDA">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F1ECDA"><tr><td align="center" style="padding:28px 12px">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #c9d9d6;border-radius:18px;overflow:hidden">' +
+    '<tr><td style="background:#F1ECDA;padding:26px 20px 20px;text-align:center">' +
+    logo +
+    "</td></tr>" +
+    '<tr><td style="height:4px;background:#035157;font-size:0;line-height:0">&nbsp;</td></tr>' +
+    '<tr><td dir="rtl" style="padding:26px 28px 10px;text-align:right;font-family:' +
+    FONT +
+    ';color:#06211e;font-size:16px;line-height:1.9">' +
+    arHtml +
+    "</td></tr>" +
+    '<tr><td style="padding:6px 28px"><div style="height:1px;background:#c9d9d6;line-height:1px;font-size:0">&nbsp;</div></td></tr>' +
+    '<tr><td dir="ltr" style="padding:10px 28px 28px;text-align:left;font-family:' +
+    FONT +
+    ';color:#06211e;font-size:15px;line-height:1.8">' +
+    enHtml +
+    "</td></tr>" +
+    '<tr><td style="background:#035157;padding:15px 20px;text-align:center;font-family:' +
+    FONT +
+    ';font-size:13px;color:#F1ECDA">بصمات فن | ArtMarks &nbsp;·&nbsp; <a href="https://artmarks.net" style="color:#F1ECDA;text-decoration:none">artmarks.net</a></td></tr>' +
+    "</table></td></tr></table></body></html>"
+  );
+}
+const h1 = (t) => "<p style='margin:0 0 10px;font-size:19px;font-weight:700;color:#035157'>" + t + "</p>";
+const para = (t) => "<p style='margin:0 0 10px'>" + t + "</p>";
+const codeBox = (code) =>
+  '<div style="margin:16px 0;text-align:center"><span style="display:inline-block;direction:ltr;font-family:Consolas,Menlo,monospace;font-size:34px;font-weight:700;line-height:1;letter-spacing:10px;color:#035157;background:#F1ECDA;border:1.5px dashed #035157;border-radius:12px;padding:16px 16px 16px 26px">' +
+  esc(code) +
+  "</span></div>";
+const detailRows = (rows) =>
+  '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 12px;border-top:1px solid #c9d9d6">' +
+  rows
+    .map(
+      (r) =>
+        '<tr><td style="padding:8px 0;border-bottom:1px solid #e3ece9;color:#2f7f85;width:36%">' +
+        r[0] +
+        '</td><td style="padding:8px 0;border-bottom:1px solid #e3ece9;font-weight:700;color:#035157">' +
+        r[1] +
+        "</td></tr>",
+    )
+    .join("") +
+  "</table>";
+function logoBlob() {
+  return Utilities.newBlob(Utilities.base64Decode(LOGO_B64), "image/png", "logo.png");
+}
+function mail(to, subject, body, att, html) {
   const k = P.getProperty("BREVO_KEY");
   if (k) {
+    const site = String(P.getProperty("SITE_URL") || "").replace(/\/$/, "");
     const pl = {
       sender: {
         name: P.getProperty("SENDER_NAME") || "ArtMarks",
@@ -402,6 +597,12 @@ function mail(to, subject, body, att) {
       subject: subject,
       textContent: body,
     };
+    if (html) {
+      // Brevo لا يدعم الصور المضمّنة بـ cid: نستخدم رابط الشعار من موقعكم (SITE_URL) إن وُجد
+      pl.htmlContent = site
+        ? html.replace(/\{\{LOGO\}\}/g, site + "/logo-email.png")
+        : html.replace(/<img[^>]*\{\{LOGO\}\}[^>]*>/, '<div style="font-family:' + FONT + ';font-size:22px;font-weight:700;color:#035157;text-align:center">بصمات فن | ArtMarks</div>');
+    }
     if (att) pl.attachment = [{ name: att.name, content: att.b64 }];
     const r = UrlFetchApp.fetch("https://api.brevo.com/v3/smtp/email", {
       method: "post",
@@ -413,6 +614,10 @@ function mail(to, subject, body, att) {
     return r.getResponseCode() < 300;
   }
   const o = { to: to, subject: subject, body: body, name: "ArtMarks | بصمات فن" };
+  if (html) {
+    o.htmlBody = html.replace(/\{\{LOGO\}\}/g, "cid:logo");
+    o.inlineImages = { logo: logoBlob() };
+  }
   if (att)
     o.attachments = [Utilities.newBlob(Utilities.base64Decode(att.b64), "image/png", att.name)];
   MailApp.sendEmail(o);
@@ -427,16 +632,19 @@ function throttle(c) {
 }
 function sendCode(d) {
   const ev = activeEvent();
-  if (!ev) return { ok: false, err: "closed" };
+  if (!ev) return { ok: false, err: closedErr() };
   const type = d.type === "artist" ? "artist" : "guest";
+  const lang = d.lang === "en" ? "en" : "ar";
+  const src = d.src === "walkin" && type === "guest" ? "walkin" : "online";
   const name = String(d.name || "")
       .trim()
       .replace(/\s+/g, " "),
-    phone = String(d.phone || "").replace(/[\s-]/g, ""),
+    phone = latinDigits(d.phone || "").replace(/[\s-]/g, ""),
     email = String(d.email || "")
       .trim()
       .toLowerCase();
-  if (!okName(name) || !okPhone(phone) || !okMail(email)) return { ok: false, err: "bad" };
+  // اللغة المفروضة: الاسم يجب أن يطابق لغة الصفحة (عربي = حروف عربية، إنجليزي = حروف لاتينية)
+  if (!okNameLang(name, lang) || !okPhone(phone) || !okMail(email)) return { ok: false, err: "bad" };
   if (
     type === "artist" &&
     String(d.acode || "")
@@ -455,19 +663,31 @@ function sendCode(d) {
   const code = String(
     100000 + (parseInt(Utilities.getUuid().replace(/-/g, "").slice(0, 8), 16) % 900000),
   );
+  // المفتاح يشمل النوع: يمكن لنفس البريد أن يسجّل ضيفاً وفناناً بدون أن يمحو أحدهما الآخر
   c.put(
-    "c" + email,
-    JSON.stringify({ code: code, name: name, phone: phone, type: type, t: 0 }),
+    "c" + type + ":" + email,
+    JSON.stringify({ code: code, name: name, phone: phone, type: type, lang: lang, src: src, t: 0 }),
     600,
   );
   const ok = mail(
     email,
-    "ArtMarks | " + code,
+    "ArtMarks | " + code + " — رمز التحقق · Verification code",
     "رمز التحقق الخاص بك في بصمات فن: " +
       code +
       "\nصالح لمدة 10 دقائق.\n\nYour ArtMarks verification code: " +
       code +
       "\nValid for 10 minutes.",
+    null,
+    emailShell(
+      h1("رمز التحقق") +
+        para("أهلاً " + esc(name) + "، أدخل هذا الرمز في صفحة التسجيل لإصدار بطاقة دخولك:") +
+        codeBox(code) +
+        para("<span style='color:#2f7f85;font-size:14px'>الرمز صالح لمدة 10 دقائق. إن لم تطلبه فتجاهل هذه الرسالة.</span>"),
+      h1("Verification code") +
+        para("Hello " + esc(name) + ", enter this code on the registration page to get your entry pass:") +
+        codeBox(code) +
+        para("<span style='color:#2f7f85;font-size:13px'>Valid for 10 minutes. If you did not request it, please ignore this message.</span>"),
+    ),
   );
   return ok ? { ok: true } : { ok: false, err: "mail" };
 }
@@ -475,8 +695,9 @@ function verify(d) {
   const email = String(d.email || "")
       .trim()
       .toLowerCase(),
+    type = d.type === "artist" ? "artist" : "guest",
     c = CacheService.getScriptCache(),
-    k = "c" + email,
+    k = "c" + type + ":" + email,
     raw = c.get(k);
   if (!raw) return { ok: false, err: "code" };
   const o = JSON.parse(raw);
@@ -494,8 +715,8 @@ function verify(d) {
   L.waitLock(20000);
   try {
     const ev = activeEvent();
-    if (!ev) return { ok: false, err: "closed" };
-    const sh = SS().getSheetByName("Visitors"),
+    if (!ev) return { ok: false, err: closedErr() };
+    const sh = visSheet(o.type), // ورقة Guests أو Artists حسب النوع
       v = sh.getDataRange().getValues();
     let row = null;
     for (let i = 1; i < v.length; i++)
@@ -515,63 +736,13 @@ function verify(d) {
         new Date(),
         "",
         o.type,
-        "online",
+        o.src || "online",
         "",
+        o.lang || "ar",
       ];
       sh.appendRow(row);
     }
     return { ok: true, card: cardOf(ev, row) };
-  } finally {
-    L.releaseLock();
-  }
-}
-function walkin(d) {
-  const type = d.type === "artist" ? "artist" : "guest";
-  const name = String(d.name || "")
-      .trim()
-      .replace(/\s+/g, " "),
-    phone = String(d.phone || "").replace(/[\s-]/g, ""),
-    email = String(d.email || "")
-      .trim()
-      .toLowerCase();
-  if (!okName(name) || !okPhone(phone) || (email && !okMail(email)))
-    return { ok: false, err: "bad" };
-  const L = LockService.getScriptLock();
-  L.waitLock(20000);
-  try {
-    const ev = activeEvent();
-    if (!ev) return { ok: false, err: "closed" };
-    const sh = SS().getSheetByName("Visitors"),
-      v = sh.getDataRange().getValues();
-    let row = null,
-      ri = 0;
-    if (email)
-      for (let i = 1; i < v.length; i++)
-        if (String(v[i][0]) === ev.id && String(v[i][4]).toLowerCase() === email) {
-          row = v[i];
-          ri = i + 1;
-          break;
-        }
-    let existing = true;
-    if (!row) {
-      existing = false;
-      const serial = nextSerial(ev, type);
-      row = [
-        ev.id,
-        serial,
-        name,
-        phone,
-        email,
-        Utilities.getUuid(),
-        new Date(),
-        new Date(),
-        type,
-        "walkin",
-        "",
-      ];
-      sh.appendRow(row);
-    } else if (!row[7]) sh.getRange(ri, 8).setValue(new Date());
-    return { ok: true, existing: existing, card: cardOf(ev, row), email: !!email };
   } finally {
     L.releaseLock();
   }
@@ -590,13 +761,17 @@ function cardMail(d) {
   L.waitLock(20000);
   try {
     const ev = activeEvent();
-    if (!ev) return { ok: false, err: "closed" };
-    const sh = SS().getSheetByName("Visitors"),
-      v = sh.getDataRange().getValues();
-    for (let i = 1; i < v.length; i++)
-      if (String(v[i][5]) === t && String(v[i][0]) === ev.id) {
+    if (!ev) return { ok: false, err: closedErr() };
+    const f = findTicket(ev, t);
+    if (f) {
+      const sh = f.sh,
+        i = f.i,
+        v = { [i]: f.row };
+      {
         if (!v[i][4]) return { ok: false, err: "noemail" };
         if (v[i][10]) return { ok: true, already: true };
+        const isArt = f.type === "artist",
+          pass = (isArt ? "A-" : "G-") + String(v[i][1]).padStart(6, "0");
         const ok = mail(
           String(v[i][4]),
           "بطاقة دخولك | Your entry pass – ArtMarks",
@@ -604,16 +779,49 @@ function cardMail(d) {
             v[i][2] +
             "،\nمرفقة بطاقة دخولك إلى " +
             ev.name_ar +
-            ". أبرزي الباركود الكبير عند البوابة.\n\nHello " +
+            ". أبرزي الباركود عند البوابة.\n\nHello " +
             v[i][2] +
             ",\nYour entry pass for " +
             ev.name_en +
-            " is attached. Show the large QR code at the gate.\n\nhttps://artmarks.net",
-          { name: "ArtMarks-pass.png", b64: img.slice(pre.length) },
+            " is attached. Show the QR code at the gate.\n\nhttps://artmarks.net",
+          { name: "ArtMarks-" + pass + ".png", b64: img.slice(pre.length) },
+          emailShell(
+            h1("بطاقة دخولك جاهزة") +
+              para("أهلاً " + esc(v[i][2]) + "، مرفقة بطاقة دخولك. اعرض الباركود الموجود فيها عند البوابة.") +
+              detailRows(
+                [
+                  ["المعرض", esc(ev.name_ar)],
+                  ["التاريخ", esc(ev.event_date + (ev.date_end ? " → " + ev.date_end : ""))],
+                ]
+                  .concat(ev.time_text ? [["الوقت", esc(ev.time_text)]] : [])
+                  .concat(ev.venue_ar ? [["المكان", esc(ev.venue_ar)]] : [])
+                  .concat([
+                    ["النوع", isArt ? "فنان مشارك" : "ضيف"],
+                    ["رقم البطاقة", '<span dir="ltr">' + pass + "</span>"],
+                  ]),
+              ) +
+              para("<span style='color:#2f7f85;font-size:14px'>احفظ الصورة المرفقة في هاتفك لتفتحها بسرعة عند الوصول.</span>"),
+            h1("Your entry pass is ready") +
+              para("Hello " + esc(v[i][2]) + ", your pass is attached. Show its QR code at the gate.") +
+              detailRows(
+                [
+                  ["Exhibition", esc(ev.name_en)],
+                  ["Date", esc(ev.event_date + (ev.date_end ? " → " + ev.date_end : ""))],
+                ]
+                  .concat(ev.time_text ? [["Time", esc(ev.time_text)]] : [])
+                  .concat(ev.venue_en || ev.venue_ar ? [["Venue", esc(ev.venue_en || ev.venue_ar)]] : [])
+                  .concat([
+                    ["Pass type", isArt ? "Participating artist" : "Guest"],
+                    ["Pass no.", pass],
+                  ]),
+              ) +
+              para("<span style='color:#2f7f85;font-size:13px'>Save the attached image on your phone so you can open it quickly on arrival.</span>"),
+          ),
         );
         if (ok) sh.getRange(i + 1, 11).setValue(new Date());
         return ok ? { ok: true } : { ok: false, err: "mail" };
       }
+    }
     return { ok: false, err: "bad" };
   } finally {
     L.releaseLock();
@@ -625,27 +833,28 @@ function checkin(t, gate) {
   try {
     const ev = activeEvent();
     if (!ev) {
-      logScan(null, gate, t, "invalid", null);
-      return { ok: true, status: "invalid" };
+      // انتهى تاريخ المعرض: لا يُسمح بالدخول، ونُبلغ البوابة بسبب واضح
+      const ended = closedErr() === "ended";
+      logScan(null, gate, t, ended ? "closed" : "invalid", null);
+      return { ok: true, status: ended ? "closed" : "invalid" };
     }
-    const sh = SS().getSheetByName("Visitors"),
-      v = sh.getDataRange().getValues();
-    for (let i = 1; i < v.length; i++)
-      if (String(v[i][5]) === t && String(v[i][0]) === ev.id) {
-        const type = typeOf(v[i]),
-          base = { ok: true, type: type, name: v[i][2], serial: v[i][1] };
-        if (gate && gate !== type) {
-          logScan(ev, gate, t, "wrong_gate", v[i]);
-          return Object.assign(base, { status: "wrong_gate" });
-        }
-        if (v[i][7]) {
-          logScan(ev, gate, t, "duplicate", v[i]);
-          return Object.assign(base, { status: "duplicate" });
-        }
-        sh.getRange(i + 1, 8).setValue(new Date());
-        logScan(ev, gate, t, "ok", v[i]);
-        return Object.assign(base, { status: "ok" });
+    const f = findTicket(ev, t);
+    if (f) {
+      const type = f.type,
+        row = f.row,
+        base = { ok: true, type: type, name: row[2], serial: row[1] };
+      if (gate && gate !== type) {
+        logScan(ev, gate, t, "wrong_gate", row);
+        return Object.assign(base, { status: "wrong_gate" });
       }
+      if (row[7]) {
+        logScan(ev, gate, t, "duplicate", row);
+        return Object.assign(base, { status: "duplicate" });
+      }
+      f.sh.getRange(f.i + 1, 8).setValue(new Date());
+      logScan(ev, gate, t, "ok", row);
+      return Object.assign(base, { status: "ok" });
+    }
     logScan(ev, gate, t, "invalid", null);
     return { ok: true, status: "invalid" };
   } finally {
@@ -653,20 +862,20 @@ function checkin(t, gate) {
   }
 }
 function stats() {
-  const ev = activeEvent();
+  const ev = flagEvent();
   const z = { total: 0, inside: 0 },
     o = { ok: true, guest: Object.assign({}, z), artist: Object.assign({}, z) };
   if (!ev) return o;
-  SS()
-    .getSheetByName("Visitors")
-    .getDataRange()
-    .getValues()
-    .slice(1)
-    .filter((r) => String(r[0]) === ev.id)
-    .forEach((r) => {
-      const x = o[typeOf(r)];
-      x.total++;
-      if (r[7]) x.inside++;
-    });
+  TYPES.forEach((type) =>
+    visSheet(type)
+      .getDataRange()
+      .getValues()
+      .slice(1)
+      .filter((r) => String(r[0]) === ev.id)
+      .forEach((r) => {
+        o[type].total++;
+        if (r[7]) o[type].inside++;
+      }),
+  );
   return o;
 }
