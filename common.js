@@ -6,9 +6,14 @@ window.AM = (function () {
         headers: { "Content-Type": "text/plain" },
         body: JSON.stringify({ a, ...d }),
       });
-      return await r.json();
+      const tx = await r.text();
+      try {
+        return JSON.parse(tx);
+      } catch (e) {
+        return { ok: false, err: "net", msg: "رد غير JSON: " + tx.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 90) };
+      }
     } catch (e) {
-      return { ok: false, err: "net" };
+      return { ok: false, err: "net", msg: "لا اتصال: " + String((e && e.message) || e).slice(0, 60) };
     }
   };
   const pad = (c) => (c.type === "artist" ? "A-" : "G-") + String(c.serial).padStart(6, "0");

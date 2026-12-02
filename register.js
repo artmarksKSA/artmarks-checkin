@@ -120,7 +120,7 @@
       src: SRC,
     });
     $("go").disabled = false;
-    if (!r.ok) return (e.textContent = T[L][MAP[r.err] || "eX"]);
+    if (!r.ok) return (e.textContent = T[L][MAP[r.err] || "eX"] + (r.msg ? "  [" + r.msg + "]" : ""));
     $("sent").textContent = T[L].sent + em;
     $("s1").classList.add("hide");
     $("s2").classList.remove("hide");
