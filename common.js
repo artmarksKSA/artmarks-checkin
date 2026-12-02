@@ -167,8 +167,10 @@ window.AM = (function () {
       mw = 860;
     let limit = H - 60;
     if (art) {
-      if (band) x.drawImage(band, 0, H - band.height);
-      limit = H - (band ? band.height : 210) - 30;
+      // نقش سفلي أصغر: نقصّ شريحة من وسط النقش بدل تصغيره حتى لا يتشوّه
+      const BH = 112;
+      if (band) x.drawImage(band, 0, Math.round((band.height - BH) / 2), band.width, BH, 0, H - BH, W, BH);
+      limit = H - BH - 26;
     }
     const isAr = (s) => /[\u0600-\u06FF]/.test(s);
     const firstStrongRtl = (s) => {
@@ -208,7 +210,7 @@ window.AM = (function () {
         if (!best || mx < best.mx) best = { mx, A, B };
       }
       if (!best) return { f, ls: [s] };
-      let g = Math.min(sz, 72);
+      let g = Math.min(sz, 100);
       x.font = font(w, g);
       while (Math.max(x.measureText(best.A).width, x.measureText(best.B).width) > maxw && g > 36) {
         g -= 2;
@@ -272,40 +274,54 @@ window.AM = (function () {
     const timeTxt = String(c.time_text || "").trim(),
       venueTxt = String((ar ? c.venue_ar : c.venue_en) || c.venue_ar || c.venue_en || "").trim();
     const label = art ? (ar ? "فنان مشارك" : "PARTICIPATING ARTIST") : ar ? "ضيف المعرض" : "EXHIBITION GUEST";
-    const nm = lines(c.name, 92, 800, mw, 60),
+    const nm = lines(c.name, 124, 800, 960, 74),
       ev = lines(ar ? c.name_ar : c.name_en, 48, 700, mw, 34);
     const MQ = mkQR(c.ticket, "Q"),
       QA = mkQR(LINKS.site, "M"),
       QB = mkQR(LINKS.gallery, "M");
 
-    // ---- مخطط عمودي: يُجرَّب من الأكبر إلى الأضغط حتى يتّسع ----
+    // ---- مخطط عمودي: الشعار ← اسم المعرض ← صف (التاريخ | الوقت والمكان) ← الصفة والاسم ← الباركود ----
+    const COLW = 450,
+      COLX = 255; // عمودا الصف: مركزاهما على بعد 255 من وسط البطاقة
+    // المكان الطويل يلتف على سطرين بدل أن يتصغّر الخط
+    let venueLines = venueTxt ? [venueTxt] : [];
+    if (venueTxt) {
+      x.font = font(700, 30);
+      x.direction = firstStrongRtl(venueTxt) ? "rtl" : "ltr";
+      if (x.measureText(venueTxt).width > COLW - 96) {
+        const parts = venueTxt.split(/\s[–-]\s/);
+        if (parts.length >= 2) venueLines = [parts[0], parts.slice(1).join(" – ")];
+        else {
+          const ws = venueTxt.split(" "),
+            h = Math.ceil(ws.length / 2);
+          venueLines = [ws.slice(0, h).join(" "), ws.slice(h).join(" ")];
+        }
+      }
+    }
     const plan = (o) => {
       const P = {},
         g = o.gx || 0;
       let y = o.top;
       P.logo = y;
-      y += o.lh + 28 + g;
+      y += o.lh + 24 + g / 2;
+      P.event = y + Math.round(ev.f * 0.78);
+      y = P.event + (ev.ls.length - 1) * (ev.f + 12) + 30 + g / 2;
+      P.line1 = y;
+      y += 34 + g / 2;
+      P.rowTop = y;
+      P.range = y + 40;
+      P.year = P.range + 18 + Math.round(o.ys * 0.74);
+      const detH = (timeTxt ? 58 : 0) + (venueTxt ? 58 + (venueLines.length - 1) * 38 : 0);
+      P.rowH = Math.max(P.year + 14 - P.rowTop, detH);
+      const detTop = P.rowTop + (P.rowH - detH) / 2;
+      P.time = detTop + 38;
+      P.venue = detTop + 38 + (timeTxt ? 58 : 0);
+      y = P.rowTop + P.rowH + 28 + g / 2;
+      P.line2 = y;
+      y += 30 + g / 2;
       P.label = y + 38;
-      y = P.label + 40;
-      P.name = y + 66;
-      y = P.name + (nm.ls.length - 1) * (nm.f + 16) + 30 + g / 2;
-      P.line = y;
-      y += 50;
-      P.event = y;
-      y += (ev.ls.length - 1) * (ev.f + 12) + 54 + g / 2;
-      P.range = y;
-      y += 14;
-      P.year = y + Math.round(o.ys * 0.74);
-      y = P.year + 24 + g / 2;
-      if (timeTxt) {
-        P.time = y + 26;
-        y = P.time + 22;
-      }
-      if (venueTxt) {
-        P.venue = y + 26;
-        y = P.venue + 22;
-      }
-      y += 16 + g / 2;
+      P.name = P.label + 48 + Math.round(nm.f * 0.86);
+      y = P.name + (nm.ls.length - 1) * (nm.f + 22) + Math.round(nm.f * 0.28) + 24 + g / 2;
       P.mTop = y;
       P.mSize = (MQ.n + 8) * o.mM;
       y += P.mSize + 10;
@@ -313,24 +329,24 @@ window.AM = (function () {
       P.serial = P.scan + 56;
       P.mainEnd = P.serial + 22;
       P.sSize = (Math.max(QA.n, QB.n) + 8) * o.mS;
-      P.blockH = 26 + P.sSize + 34 + 24;
+      P.blockH = 26 + P.sSize + (art ? 46 : 34) + 24;
       P.need = P.mainEnd + P.blockH;
       return P;
     };
     const tiers = art
       ? [
-          { lh: 190, ys: 140, mM: 10, mS: 4 },
-          { lh: 170, ys: 130, mM: 10, mS: 4 },
-          { lh: 150, ys: 120, mM: 10, mS: 4 },
-          { lh: 140, ys: 110, mM: 10, mS: 3 },
-          { lh: 130, ys: 100, mM: 9, mS: 3 },
+          { lh: 190, ys: 150, mM: 10, mS: 5 },
+          { lh: 170, ys: 140, mM: 10, mS: 5 },
+          { lh: 150, ys: 130, mM: 10, mS: 5 },
+          { lh: 140, ys: 120, mM: 10, mS: 4 },
+          { lh: 130, ys: 110, mM: 9, mS: 4 },
         ]
       : [
-          { lh: 240, ys: 200, mM: 12, mS: 4 },
-          { lh: 220, ys: 190, mM: 12, mS: 4 },
-          { lh: 200, ys: 180, mM: 11, mS: 4 },
-          { lh: 190, ys: 170, mM: 10, mS: 4 },
-          { lh: 170, ys: 150, mM: 10, mS: 3 },
+          { lh: 230, ys: 170, mM: 12, mS: 4 },
+          { lh: 210, ys: 160, mM: 12, mS: 4 },
+          { lh: 190, ys: 150, mM: 11, mS: 4 },
+          { lh: 170, ys: 140, mM: 10, mS: 4 },
+          { lh: 150, ys: 130, mM: 10, mS: 3 },
         ];
     const top0 = art ? 60 : 64;
     let T = tiers[tiers.length - 1],
@@ -344,13 +360,13 @@ window.AM = (function () {
       }
     }
     if (!P) P = plan({ ...T, top: top0, gx: 0 });
-    const gx = Math.max(0, Math.min(28, Math.round((limit - P.need) / 5)));
+    const gx = Math.max(0, Math.min(46, Math.round((limit - P.need) / 6)));
     P = plan({ ...T, top: top0, gx });
     // الكتلة السفلية (باركودات المنصة والجاليري + المنظِّم) مثبّتة أسفل البطاقة
     P.bTop = limit - P.blockH;
     P.sTop = P.bTop + 26;
     P.sLab = P.sTop + P.sSize + 30;
-    P.sDom = P.sLab + 22;
+    P.sDom = P.sLab + (art ? 27 : 22);
     Object.keys(P).forEach((k) => (P[k] = Math.round(P[k])));
 
     // ================= الرسم =================
@@ -366,47 +382,43 @@ window.AM = (function () {
       const w = (T.lh * lg.width) / lg.height;
       x.drawImage(lg, cx - w / 2, P.logo, w, T.lh);
     }
-    txt(label, P.label, art ? 54 : 56, C.head, 700, { rtl: ar, ls: ar ? "0px" : "2px" });
-    x.textAlign = "center";
-    x.fillStyle = C.name;
-    nm.ls.forEach((s, i) => {
-      x.direction = isAr(s) ? "rtl" : "ltr";
-      x.font = font(800, nm.f);
-      x.fillText(s, cx, P.name + i * (nm.f + 16));
-    });
-    hl(P.line, 260, 0.55);
-    ev.ls.forEach((s, i) => {
+    // اسم المعرض تحت الشعار مباشرة
+    ev.ls.forEach((t, i) => {
       x.textAlign = "center";
       x.direction = ar ? "rtl" : "ltr";
       x.fillStyle = C.head;
       x.font = font(700, ev.f);
-      x.fillText(s, cx, P.event + i * (ev.f + 12));
+      x.fillText(t, cx, P.event + i * (ev.f + 12));
     });
-    // التاريخ كملصق المعرض: اليوم/الشهر بلون مميز ثم السنة كبيرة
+    hl(P.line1, 260, 0.55);
+    // صف المعلومات: التاريخ والسنة في جهة، والوقت والمكان في الجهة المقابلة
+    const dcx = ar ? cx + COLX : cx - COLX,
+      tcx = ar ? cx - COLX : cx + COLX;
     {
-      const L = tokens(range, 44, 700, mw);
-      paintTokens(L, cx - L.width / 2, P.range, C.acc);
+      const L = tokens(range, 44, 700, COLW - 20);
+      paintTokens(L, dcx - L.width / 2, P.range, C.acc);
+      txt(year, P.year, T.ys, C.name, 800, { rtl: false, ls: "2px", maxw: COLW - 30, x: dcx });
+      x.fillStyle = C.rule + ".5)";
+      x.fillRect(cx - 1, P.rowTop + 6, 2, P.rowH - 12);
     }
-    txt(year, P.year, T.ys, C.name, 800, { rtl: false, ls: "2px", maxw: 700 });
-    // الوقت والمكان بأيقونات
     const iconRow = (kind, s, y, rtl, tok) => {
       let L = null,
         tw;
       if (tok) {
-        L = tokens(s, 32, 700, mw - 80);
+        L = tokens(s, 32, 700, COLW - 96);
         tw = L.width;
       } else {
         x.direction = rtl ? "rtl" : "ltr";
         let f = 32;
         x.font = font(700, f);
-        while (x.measureText(s).width > mw - 80 && f > 20) {
+        while (x.measureText(s).width > COLW - 96 && f > 20) {
           f -= 2;
           x.font = font(700, f);
         }
         tw = x.measureText(s).width;
       }
       const gw = 34 + 18 + tw,
-        left = cx - gw / 2,
+        left = tcx - gw / 2,
         iy = y - 11,
         ic = kind === "clock" ? iconClock : iconPin;
       let textLeft;
@@ -425,7 +437,32 @@ window.AM = (function () {
       }
     };
     if (timeTxt) iconRow("clock", timeTxt, P.time, false, true);
-    if (venueTxt) iconRow("pin", venueTxt, P.venue, firstStrongRtl(venueTxt));
+    if (venueTxt) {
+      iconRow("pin", venueLines[0], P.venue, firstStrongRtl(venueTxt));
+      if (venueLines[1]) {
+        // السطر الثاني من المكان: نص فقط تحت الأول وبمحاذاة وسط العمود
+        let f = 30;
+        x.direction = firstStrongRtl(venueTxt) ? "rtl" : "ltr";
+        x.font = font(700, f);
+        while (x.measureText(venueLines[1]).width > COLW - 40 && f > 22) {
+          f -= 2;
+          x.font = font(700, f);
+        }
+        x.fillStyle = C.head;
+        x.textAlign = "center";
+        x.fillText(venueLines[1], tcx + (ar ? -6 : 6), P.venue + 38);
+      }
+    }
+    hl(P.line2, 260, 0.55);
+    // الصفة ثم اسم الشخص كبيراً في وسط البطاقة فوق الباركود
+    txt(label, P.label, art ? 54 : 56, C.head, 700, { rtl: ar, ls: ar ? "0px" : "2px" });
+    x.textAlign = "center";
+    x.fillStyle = C.name;
+    nm.ls.forEach((t, i) => {
+      x.direction = isAr(t) ? "rtl" : "ltr";
+      x.font = font(800, nm.f);
+      x.fillText(t, cx, P.name + i * (nm.f + 22));
+    });
     // باركود الدخول (الأكبر) بلا صندوق
     const flat = !dk || INVERT_QR_ON_DARK,
       QINK = C.ink;
@@ -447,18 +484,19 @@ window.AM = (function () {
     items.forEach((v, i) => {
       if (!flat) plate(x, xs[i], P.sTop, P.sSize, 18, false, C.plate, C.pstroke);
       drawQR(x, v[0], xs[i], P.sTop + 4 * T.mS, T.mS, QINK);
-      txt(v[1], P.sLab, 24, C.head, 700, { rtl: ar, x: xs[i], maxw: P.sSize });
-      txt(v[2], P.sDom, 16, C.soft, 400, { rtl: false, x: xs[i], maxw: P.sSize + 8 });
+      txt(v[1], P.sLab, art ? 29 : 24, C.head, 700, { rtl: ar, x: xs[i], maxw: P.sSize });
+      txt(v[2], P.sDom, art ? 20 : 16, C.soft, 400, { rtl: false, x: xs[i], maxw: P.sSize + 8 });
     });
     // المنظِّم (أسفل اليمين)
     const rx = W - 56,
       org = ar
         ? [["تنظيم", 22, 400, C.soft], ["مؤسسة بصمات فن", 36, 800, C.head], ["لتنظيم المعارض والملتقيات", 24, 700, C.head], ["artmarks.net", 22, 400, C.soft]]
         : [["ORGANIZED BY", 20, 400, C.soft], ["ArtMarks", 38, 800, C.head], ["Exhibitions & Events", 26, 700, C.head], ["artmarks.net", 22, 400, C.soft]];
-    let oy = P.sTop + 36;
+    const ok = art ? 1.22 : 1; // منظِّم أكبر في بطاقة الفنان
+    let oy = P.sTop + Math.round(36 * ok);
     org.forEach((l, i) => {
-      txt(l[0], oy, l[1], l[3], l[2], { rtl: ar && i < 3, al: "right", x: rx, maxw: 560, ls: !ar && i === 0 ? "3px" : "0px" });
-      oy += i === 1 ? 40 : i === 0 ? 38 : 34;
+      txt(l[0], oy, Math.round(l[1] * ok), l[3], l[2], { rtl: ar && i < 3, al: "right", x: rx, maxw: 600, ls: !ar && i === 0 ? "3px" : "0px" });
+      oy += Math.round((i === 1 ? 40 : i === 0 ? 38 : 34) * ok);
     });
     cv.dataset.layout = JSON.stringify({ cx, xs, sSize: P.sSize, sTop: P.sTop, mTop: P.mTop, mSize: P.mSize, mM: T.mM, mS: T.mS, ys: T.ys, need: P.need, limit, gx, bTop: P.bTop });
   }
