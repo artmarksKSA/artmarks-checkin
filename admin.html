@@ -11,6 +11,49 @@
     />
     <link rel="stylesheet" href="style.css" />
       <link rel="icon" type="image/png" sizes="64x64" href="favicon.png" />
+    <style>
+      .tp {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .tp small {
+        display: block;
+        color: var(--soft);
+        font-weight: 700;
+        margin: 0 2px 4px;
+      }
+      input[type="time"] {
+        color-scheme: light;
+        direction: ltr;
+        text-align: center;
+      }
+      .row .info {
+        flex: 1;
+        min-width: 0;
+      }
+      .row .cnt {
+        display: block;
+        margin-top: 4px;
+        color: var(--soft);
+        font-weight: 700;
+        font-size: 0.9rem;
+        line-height: 1.6;
+      }
+      .row .cnt b {
+        color: var(--t);
+        font-weight: 800;
+      }
+      .tot {
+        margin: 0 0 6px;
+        padding: 10px 14px;
+        border-radius: 12px;
+        background: #ffffffb3;
+        border: 1px solid var(--line);
+        font-weight: 800;
+        color: var(--t);
+      }
+    </style>
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
   </head>
   <body class="staff">
@@ -80,8 +123,17 @@
           ><input id="n2" style="direction: ltr; text-align: start" /> <label>تاريخ بداية المعرض</label
           ><input id="dt" type="date" />
           <label>تاريخ النهاية (اختياري — لمعرض يمتد عدة أيام)</label><input id="de" type="date" />
-          <label>وقت المعرض (يظهر بجانب أيقونة ساعة)</label
-          ><input id="etm" placeholder="مثال: 16:00 – 23:00 (صيغة 24 ساعة تناسب البطاقة العربية والإنجليزية)" />
+          <label>وقت المعرض — الفترة الأولى (تظهر بنظام 12 ساعة بجانب أيقونة ساعة)</label>
+          <div class="tp">
+            <div><small>من</small><input id="t1a" type="time" /></div>
+            <div><small>إلى</small><input id="t1b" type="time" /></div>
+          </div>
+          <label>الفترة الثانية (اختيارية — للمعرض الذي له فترتان، صباحية ومسائية)</label>
+          <div class="tp">
+            <div><small>من</small><input id="t2a" type="time" /></div>
+            <div><small>إلى</small><input id="t2b" type="time" /></div>
+          </div>
+          <p class="sub" id="tlg"></p>
           <label>المكان بالعربي (يظهر بجانب أيقونة موقع)</label
           ><input id="v1" placeholder="مثال: استوديو أروم – فيلاجيو، الخبر" />
           <label>Venue (English)</label
@@ -96,6 +148,7 @@
         </section>
         <section class="panel">
           <h1>المعارض</h1>
+          <p class="tot hide" id="tot"></p>
           <div id="list"></div>
         </section>
         <section class="panel links">
@@ -136,14 +189,39 @@
           : "لا يوجد معرض مفعّل — أضيفي معرضاً جديداً";
         $("ac").textContent = r.artist_code;
         $("gp").textContent = r.gate_pin;
+        const es = await api("event_stats"),
+          ST = es.ok ? es.stats : {};
         const L = $("list");
         L.innerHTML = "";
+        let allIn = 0,
+          allReg = 0;
         r.events.forEach((e) => {
           const row = document.createElement("div");
           row.className = "row";
+          const info = document.createElement("div");
+          info.className = "info";
           const t = document.createElement("span");
           t.textContent = e.name_ar + " · " + LD(e.event_date);
-          row.append(t);
+          info.append(t);
+          const sx = ST[e.id] || { guest: { total: 0, inside: 0 }, artist: { total: 0, inside: 0 } },
+            reg = sx.guest.total + sx.artist.total,
+            att = sx.guest.inside + sx.artist.inside;
+          allIn += att;
+          allReg += reg;
+          const cn = document.createElement("small");
+          cn.className = "cnt";
+          cn.innerHTML = "";
+          const lab = document.createElement("span");
+          lab.textContent = (e.ended ? "الإجمالي النهائي — " : "حتى الآن — ") + "حضر ";
+          const bb = document.createElement("b");
+          bb.textContent = att + " من " + reg + " مسجّلاً";
+          const br = document.createElement("br");
+          const dt = document.createElement("span");
+          dt.textContent =
+            "الضيوف: " + sx.guest.inside + " من " + sx.guest.total + " · الفنانون: " + sx.artist.inside + " من " + sx.artist.total;
+          cn.append(lab, bb, br, dt);
+          info.append(cn);
+          row.append(info);
           const ed = document.createElement("button");
           ed.className = "l";
           ed.textContent = "تعديل";
@@ -153,7 +231,7 @@
             $("n2").value = e.name_en;
             $("dt").value = e.event_date;
             $("de").value = e.date_end || "";
-            $("etm").value = e.time_text || "";
+            setTimes(e.time_text || "");
             $("v1").value = e.venue_ar || "";
             $("v2").value = e.venue_en || "";
             $("fh").textContent = "تعديل بيانات المعرض";
@@ -181,6 +259,8 @@
           }
           L.append(row);
         });
+        $("tot").textContent = "إجمالي الحضور في كل المعارض: " + allIn + " (من " + allReg + " مسجّلاً)";
+        $("tot").classList.remove("hide");
         $("qt").textContent = "رسائل الإيميل المتبقية اليوم: " + (r.brevo ? "عبر Brevo" : r.quota);
         const base = new URL(".", location.href).href,
           lk = $("lk");
@@ -287,11 +367,46 @@
         $("ngp").value = "";
         load();
       };
-      let editId = null;
-      const FIELDS = ["n1", "n2", "dt", "de", "etm", "v1", "v2"];
+      let editId = null,
+        legacyTime = "";
+      // الوقت يُحفظ بصيغة 24 ساعة «HH:MM – HH:MM | HH:MM – HH:MM» ويُعرض بنظام 12 ساعة على البطاقة والإيميل
+      const pad2 = (t) => (/^\d:/.test(t) ? "0" + t : t);
+      const setTimes = (raw) => {
+        ["t1a", "t1b", "t2a", "t2b"].forEach((i) => ($(i).value = ""));
+        legacyTime = "";
+        $("tlg").textContent = "";
+        const re = /(\d{1,2}:\d{2})\s*[–—~-]\s*(\d{1,2}:\d{2})/g,
+          src = String(raw || "");
+        let m,
+          n = 0;
+        while ((m = re.exec(src)) && n < 2) {
+          n++;
+          $(n === 1 ? "t1a" : "t2a").value = pad2(m[1]);
+          $(n === 1 ? "t1b" : "t2b").value = pad2(m[2]);
+        }
+        if (!n && src.trim()) {
+          legacyTime = src.trim();
+          $("tlg").textContent = "الوقت المحفوظ حالياً نصاً: «" + legacyTime + "» — اختاري الأوقات أعلاه لاستبداله.";
+        }
+      };
+      const getTimes = () => {
+        const out = [];
+        for (const [a, b] of [["t1a", "t1b"], ["t2a", "t2b"]]) {
+          const x1 = $(a).value,
+            x2 = $(b).value;
+          if (!x1 && !x2) continue;
+          if (!x1 || !x2) return null;
+          out.push(x1 + " – " + x2);
+        }
+        if (!$("t1a").value && $("t2a").value) return null;
+        return out.join(" | ") || legacyTime;
+      };
+      const FIELDS = ["n1", "n2", "dt", "de", "t1a", "t1b", "t2a", "t2b", "v1", "v2"];
       const resetForm = () => {
         editId = null;
         FIELDS.forEach((i) => ($(i).value = ""));
+        legacyTime = "";
+        $("tlg").textContent = "";
         $("fh").textContent = "معرض جديد";
         $("sv").textContent = "حفظ وتفعيل";
         $("cn").classList.add("hide");
@@ -304,6 +419,8 @@
           return (e.textContent = "أكملي الاسمين وتاريخ البداية");
         if ($("de").value && $("de").value < $("dt").value)
           return (e.textContent = "تاريخ النهاية يجب ألا يسبق تاريخ البداية");
+        const tt = getTimes();
+        if (tt === null) return (e.textContent = "أكملي بداية ونهاية كل فترة، وابدئي بالفترة الأولى");
         $("sv").disabled = true;
         const r = await api(editId ? "update_event" : "save_event", {
           id: editId,
@@ -311,7 +428,7 @@
           name_en: $("n2").value,
           date: $("dt").value,
           date_end: $("de").value,
-          time_text: $("etm").value,
+          time_text: tt,
           venue_ar: $("v1").value,
           venue_en: $("v2").value,
         });

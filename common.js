@@ -42,8 +42,25 @@ window.AM = (function () {
     x.beginPath();
     x.roundRect ? x.roundRect(a, b, w, h, r) : x.rect(a, b, w, h);
   };
-  const mkQR = (data, ecl) => {
-    const q = qrcode(0, ecl);
+  // الوقت: يُحفظ بصيغة 24 ساعة «HH:MM – HH:MM» وفترتان تُفصلان بـ « | » ويُعرض بنظام 12 ساعة
+  const hm12 = (t, ar) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(t.trim());
+    if (!m) return t;
+    const h = +m[1] % 24;
+    return (h % 12 || 12) + ":" + m[2] + " " + (h >= 12 ? (ar ? "م" : "PM") : ar ? "ص" : "AM");
+  };
+  const timeLines = (raw, ar) => {
+    const src = latinDigits(String(raw || "")).trim(),
+      out = [],
+      re = /(\d{1,2}:\d{2})\s*[–—~-]\s*(\d{1,2}:\d{2})/g;
+    let m;
+    while ((m = re.exec(src))) out.push(hm12(m[1], ar) + " – " + hm12(m[2], ar));
+    if (out.length) return out;
+    const one = /^(\d{1,2}:\d{2})$/.exec(src);
+    return one ? [hm12(one[1], ar)] : src ? [src] : [];
+  };
+  const mkQR = (data, ecl, tn) => {
+    const q = qrcode(tn || 0, ecl);
     q.addData(data);
     q.make();
     return { q, n: q.getModuleCount() };
@@ -246,7 +263,7 @@ window.AM = (function () {
       x.font = font(L.w, L.f);
       x.textAlign = "left";
       let px = left;
-      L.toks.forEach((k) => {
+      (ar ? L.toks.slice().reverse() : L.toks).forEach((k) => {
         x.direction = k.rtl ? "rtl" : "ltr";
         x.fillText(k.t, px, y);
         px += k.w + L.sp;
@@ -271,14 +288,20 @@ window.AM = (function () {
         ? d1.getDate() + " – " + d2.getDate() + " " + mon(d1)
         : d1.getDate() + " " + mon(d1) + " – " + d2.getDate() + " " + mon(d2);
     const year = d2 && d2.getFullYear() !== d1.getFullYear() ? d1.getFullYear() + "–" + d2.getFullYear() : String(d1.getFullYear());
-    const timeTxt = String(c.time_text || "").trim(),
+    const periods = timeLines(c.time_text, ar),
       venueTxt = String((ar ? c.venue_ar : c.venue_en) || c.venue_ar || c.venue_en || "").trim();
     const label = art ? (ar ? "فنان مشارك" : "PARTICIPATING ARTIST") : ar ? "ضيف المعرض" : "EXHIBITION GUEST";
     const nm = lines(c.name, 124, 800, 960, 74),
       ev = lines(ar ? c.name_ar : c.name_en, 48, 700, mw, 34);
-    const MQ = mkQR(c.ticket, "Q"),
-      QA = mkQR(LINKS.site, "M"),
+    const MQ = mkQR(c.ticket, "Q");
+    let QA = mkQR(LINKS.site, "M"),
       QB = mkQR(LINKS.gallery, "M");
+    if (QA.n !== QB.n) {
+      // مقاس موحّد للباركودين الصغيرين: نفس رقم النسخة (نفس عدد الوحدات) لكليهما
+      const tn = Math.max((QA.n - 17) / 4, (QB.n - 17) / 4);
+      QA = mkQR(LINKS.site, "M", tn);
+      QB = mkQR(LINKS.gallery, "M", tn);
+    }
 
     // ---- مخطط عمودي: الشعار ← اسم المعرض ← صف (التاريخ | الوقت والمكان) ← الصفة والاسم ← الباركود ----
     const COLW = 450,
@@ -298,6 +321,42 @@ window.AM = (function () {
         }
       }
     }
+    let venueF = 30;
+    if (venueTxt) {
+      x.direction = firstStrongRtl(venueTxt) ? "rtl" : "ltr";
+      const fits = (f) => {
+        x.font = font(700, f);
+        return venueLines.every((t, i) => x.measureText(t).width <= (i === 0 ? COLW - 96 : COLW - 40));
+      };
+      while (!fits(venueF) && venueF > 22) venueF -= 2;
+    }
+    const venueGap = Math.round(venueF * 1.55);
+    // السنة بخط عريض، والتاريخ فوقها مُحاذى من أول رقم فيها إلى آخره
+    const yearFit = (ys) => {
+      x.textAlign = "left";
+      x.direction = "ltr";
+      const mt = (f) => {
+        x.font = font(800, f);
+        const m = x.measureText(year);
+        return { w: m.actualBoundingBoxLeft + m.actualBoundingBoxRight, abl: m.actualBoundingBoxLeft };
+      };
+      let f = ys,
+        m = mt(f);
+      while (m.w > COLW - 30 && f > 70) {
+        f -= 2;
+        m = mt(f);
+      }
+      return { f, w: m.w, abl: m.abl };
+    };
+    const dateFit = (Wy) => {
+      let L = tokens(range, 40, 700, 9999);
+      L = tokens(range, Math.max(28, Math.min(66, (40 * Wy) / L.width)), 700, 9999);
+      if (L.toks.length > 1 && Math.abs(Wy - L.width) / Wy < 0.2) {
+        L.sp += (Wy - L.width) / (L.toks.length - 1); // توزيع الفراغ ليبدأ وينتهي مع السنة تماماً
+        L.width = Wy;
+      }
+      return L;
+    };
     const plan = (o) => {
       const P = {},
         g = o.gx || 0;
@@ -309,13 +368,15 @@ window.AM = (function () {
       P.line1 = y;
       y += 34 + g / 2;
       P.rowTop = y;
-      P.range = y + 40;
-      P.year = P.range + 18 + Math.round(o.ys * 0.74);
-      const detH = (timeTxt ? 58 : 0) + (venueTxt ? 58 + (venueLines.length - 1) * 38 : 0);
-      P.rowH = Math.max(P.year + 14 - P.rowTop, detH);
+      P.yf = yearFit(o.ys);
+      P.DL = dateFit(P.yf.w);
+      P.range = y + 6 + Math.round(P.DL.f * 0.8);
+      P.year = P.range + 24 + Math.round(P.yf.f * 0.72);
+      const detH = periods.length * 58 + (venueTxt ? 58 + (venueLines.length - 1) * venueGap : 0);
+      P.rowH = Math.max(P.year + 16 - P.rowTop, detH);
       const detTop = P.rowTop + (P.rowH - detH) / 2;
       P.time = detTop + 38;
-      P.venue = detTop + 38 + (timeTxt ? 58 : 0);
+      P.venue = detTop + 38 + periods.length * 58;
       y = P.rowTop + P.rowH + 28 + g / 2;
       P.line2 = y;
       y += 30 + g / 2;
@@ -367,7 +428,9 @@ window.AM = (function () {
     P.sTop = P.bTop + 26;
     P.sLab = P.sTop + P.sSize + 30;
     P.sDom = P.sLab + (art ? 27 : 22);
-    Object.keys(P).forEach((k) => (P[k] = Math.round(P[k])));
+    Object.keys(P).forEach((k) => {
+      if (typeof P[k] === "number") P[k] = Math.round(P[k]);
+    });
 
     // ================= الرسم =================
     // أعلى اليمين: شعار رؤية 2030 — أعلى اليسار: السجل التجاري
@@ -395,13 +458,16 @@ window.AM = (function () {
     const dcx = ar ? cx + COLX : cx - COLX,
       tcx = ar ? cx - COLX : cx + COLX;
     {
-      const L = tokens(range, 44, 700, COLW - 20);
-      paintTokens(L, dcx - L.width / 2, P.range, C.acc);
-      txt(year, P.year, T.ys, C.name, 800, { rtl: false, ls: "2px", maxw: COLW - 30, x: dcx });
+      x.textAlign = "left";
+      x.direction = "ltr";
+      x.fillStyle = C.name;
+      x.font = font(800, P.yf.f);
+      x.fillText(year, dcx - P.yf.w / 2 + P.yf.abl, P.year);
+      paintTokens(P.DL, dcx - P.DL.width / 2, P.range, C.acc);
       x.fillStyle = C.rule + ".5)";
       x.fillRect(cx - 1, P.rowTop + 6, 2, P.rowH - 12);
     }
-    const iconRow = (kind, s, y, rtl, tok) => {
+    const iconRow = (kind, s, y, rtl, tok, fs) => {
       let L = null,
         tw;
       if (tok) {
@@ -409,7 +475,7 @@ window.AM = (function () {
         tw = L.width;
       } else {
         x.direction = rtl ? "rtl" : "ltr";
-        let f = 32;
+        let f = fs || 32;
         x.font = font(700, f);
         while (x.measureText(s).width > COLW - 96 && f > 20) {
           f -= 2;
@@ -436,21 +502,16 @@ window.AM = (function () {
         x.fillText(s, textLeft, y);
       }
     };
-    if (timeTxt) iconRow("clock", timeTxt, P.time, false, true);
+    periods.forEach((t, i) => iconRow("clock", t, P.time + i * 58, false, true));
     if (venueTxt) {
-      iconRow("pin", venueLines[0], P.venue, firstStrongRtl(venueTxt));
+      iconRow("pin", venueLines[0], P.venue, firstStrongRtl(venueTxt), false, venueF);
       if (venueLines[1]) {
-        // السطر الثاني من المكان: نص فقط تحت الأول وبمحاذاة وسط العمود
-        let f = 30;
+        // السطر الثاني: بنفس حجم الأول وبمسافة سطرين مريحة، ويتمركز تحت مجموعة الأيقونة والنص
         x.direction = firstStrongRtl(venueTxt) ? "rtl" : "ltr";
-        x.font = font(700, f);
-        while (x.measureText(venueLines[1]).width > COLW - 40 && f > 22) {
-          f -= 2;
-          x.font = font(700, f);
-        }
+        x.font = font(700, venueF);
         x.fillStyle = C.head;
         x.textAlign = "center";
-        x.fillText(venueLines[1], tcx + (ar ? -6 : 6), P.venue + 38);
+        x.fillText(venueLines[1], tcx + (ar ? -6 : 6), P.venue + venueGap);
       }
     }
     hl(P.line2, 260, 0.55);
@@ -542,14 +603,32 @@ window.AM = (function () {
     n.length <= 60 &&
     n.split(" ").every((w) => w.length >= 2) &&
     !/(.)\1{3,}/u.test(n);
+  const normPhone = (v) => {
+    const p = latinDigits(String(v == null ? "" : v)).replace(/[\s\-().]/g, "").replace(/^00/, "+");
+    const m = p.match(/^\+?966(?:0)?(5\d{8})$/);
+    if (m) return "0" + m[1]; // السعودي يُحفظ دائماً بصيغة 05XXXXXXXX
+    if (/^5\d{8}$/.test(p)) return "0" + p;
+    return p;
+  };
+  // أرقام «مصطنعة» شائعة: تكرار، تسلسل، أنماط متكررة، أصفار في النهاية
+  const phoneLooksFake = (d) => {
+    if (new Set(d).size < 4) return true;
+    if (/(\d)\1{4,}/.test(d)) return true;
+    if (/(\d{2})\1{2,}/.test(d) || /(\d{3})\1+/.test(d)) return true;
+    if (/0{5}$/.test(d)) return true;
+    let up = 1, down = 1;
+    for (let i = 1; i < d.length; i++) {
+      const a = +d[i - 1], b = +d[i];
+      up = b === (a + 1) % 10 ? up + 1 : 1;
+      down = b === (a + 9) % 10 ? down + 1 : 1;
+      if (up >= 6 || down >= 6) return true;
+    }
+    return false;
+  };
   const okPhone = (p) => {
-    const d = p.replace(/\D/g, "");
-    return (
-      /^\+?\d{8,15}$/.test(p) &&
-      !/^(\d)\1+$/.test(d) &&
-      !/(012345|123456|234567|345678|456789)/.test(d) &&
-      !(/^05/.test(p) && p.length != 10)
-    );
+    if (/^05\d{8}$/.test(p)) return /^05[03-9]/.test(p) && !phoneLooksFake(p.slice(2)); // 051 و052 غير مستخدمة
+    if (/^\+(?!966)[1-9]\d{7,14}$/.test(p)) return !phoneLooksFake(p.slice(1));
+    return false;
   };
   const BAD = [
     "mailinator.com",
@@ -580,7 +659,7 @@ window.AM = (function () {
     v.replace(/[٠-٩۰-۹]/g, (d) => String(AR_DIG.indexOf(d) >= 0 ? AR_DIG.indexOf(d) : FA_DIG.indexOf(d)));
   const clean = {
     name: (v) => v.trim().replace(/\s+/g, " "),
-    phone: (v) => latinDigits(v).replace(/[\s-]/g, "").replace(/^00/, "+"),
+    phone: (v) => normPhone(v),
     email: (v) => v.trim().toLowerCase(),
   };
   return { qrR: QRR, api, pad, drawCard, share, download, mailCard, okName, okPhone, okMail, clean, nameLangOk, nameFilter };

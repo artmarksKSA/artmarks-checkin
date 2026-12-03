@@ -1,4 +1,4 @@
-// ArtMarks check-in backend v3.2 — Google Sheet in your Drive = database
+// ArtMarks check-in backend v3.3 — Google Sheet in your Drive = database
 // الملفات: Code.gs (هذا الملف) + Logo.gs (شعار الإيميل). الصقيهما معاً في Apps Script.
 const P = PropertiesService.getScriptProperties();
 const SS = () => SpreadsheetApp.getActive();
@@ -60,6 +60,21 @@ const okPhone = (p) => {
   return false;
 };
 const okMail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) && e.length <= 80 && !BAD.includes(e.split("@")[1]);
+// الوقت يُحفظ بصيغة 24 ساعة (فترتان تُفصلان بـ « | ») ويُعرض في الإيميل بنظام 12 ساعة
+function fmtTime(raw, ar) {
+  const hm = (t) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(t);
+    if (!m) return t;
+    const h = +m[1] % 24;
+    return (h % 12 || 12) + ":" + m[2] + " " + (h >= 12 ? (ar ? "م" : "PM") : ar ? "ص" : "AM");
+  };
+  const src = latinDigits(String(raw || "")).trim(),
+    re = /(\d{1,2}:\d{2})\s*[–—~-]\s*(\d{1,2}:\d{2})/g,
+    out = [];
+  let m;
+  while ((m = re.exec(src))) out.push(hm(m[1]) + " – " + hm(m[2]));
+  return out.length ? out.join("  |  ") : src;
+}
 const rnd = (n) => Utilities.getUuid().replace(/-/g, "").slice(0, n);
 const esc = (s) =>
   String(s == null ? "" : s)
@@ -288,7 +303,7 @@ function setup() {
   MailApp.getRemainingDailyQuota();
 }
 function doGet() {
-  return ContentService.createTextOutput("ArtMarks check-in API v3.2");
+  return ContentService.createTextOutput("ArtMarks check-in API v3.3");
 }
 function doPost(e) {
   let o;
@@ -396,6 +411,7 @@ function route(d) {
   if (a === "checkin") return checkin(String(d.ticket || ""), String(d.gate || ""));
   if (a === "stats") return stats();
   if (!admin) return { ok: false, err: "auth" };
+  if (a === "event_stats") return eventStats();
   const sh = SS().getSheetByName("Events");
   if (a === "events") {
     const v = sh
@@ -831,7 +847,7 @@ function cardMail(d) {
                   ["المعرض", esc(ev.name_ar)],
                   ["التاريخ", esc(ev.event_date + (ev.date_end ? " → " + ev.date_end : ""))],
                 ]
-                  .concat(ev.time_text ? [["الوقت", esc(ev.time_text)]] : [])
+                  .concat(ev.time_text ? [["الوقت", esc(fmtTime(ev.time_text, true))]] : [])
                   .concat(ev.venue_ar ? [["المكان", esc(ev.venue_ar)]] : [])
                   .concat([
                     ["النوع", isArt ? "فنان مشارك" : "ضيف"],
@@ -846,7 +862,7 @@ function cardMail(d) {
                   ["Exhibition", esc(ev.name_en)],
                   ["Date", esc(ev.event_date + (ev.date_end ? " → " + ev.date_end : ""))],
                 ]
-                  .concat(ev.time_text ? [["Time", esc(ev.time_text)]] : [])
+                  .concat(ev.time_text ? [["Time", esc(fmtTime(ev.time_text, false))]] : [])
                   .concat(ev.venue_en || ev.venue_ar ? [["Venue", esc(ev.venue_en || ev.venue_ar)]] : [])
                   .concat([
                     ["Pass type", isArt ? "Participating artist" : "Guest"],
@@ -898,6 +914,24 @@ function checkin(t, gate) {
   } finally {
     L.releaseLock();
   }
+}
+// أعداد كل معرض: المسجّلون والداخلون (ضيوف وفنانون) — تظهر في لوحة الإدارة بعد كل معرض
+function eventStats() {
+  const m = {};
+  TYPES.forEach((type) =>
+    visSheet(type)
+      .getDataRange()
+      .getValues()
+      .slice(1)
+      .forEach((r) => {
+        const id = String(r[0] || "");
+        if (!id) return;
+        const e = m[id] || (m[id] = { guest: { total: 0, inside: 0 }, artist: { total: 0, inside: 0 } });
+        e[type].total++;
+        if (r[7]) e[type].inside++;
+      }),
+  );
+  return { ok: true, stats: m };
 }
 function stats() {
   const ev = flagEvent();

@@ -3,197 +3,282 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <meta name="theme-color" content="#F1ECDA" />
-    <title>ArtMarks | ملصق التسجيل الذاتي</title>
+    <meta name="theme-color" content="#F5F0E1" />
+    <title>ArtMarks | ملصق التسجيل الذاتي (A4)</title>
     <link
       href="https://fonts.googleapis.com/css2?family=Almarai:wght@300;400;700;800&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="style.css" />
     <style>
+      :root {
+        --paper: #f5f0e1;
+        --ink: #06211e;
+        --teal: #035157;
+        --soft: #2f7f85;
+        --rule: #c9bf9d;
+      }
+      html,
       body {
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        background: #d9d4c2;
+        font-family: Almarai, "Segoe UI", Tahoma, Arial, sans-serif;
         display: flex;
         flex-direction: column;
         align-items: center;
+        min-height: 100vh;
       }
-      .poster {
+      body::before,
+      body::after {
+        display: none !important;
+      }
+
+      /* ===== ورقة A4 الفعلية: 210 × 297 مم ===== */
+      .stage {
+        margin: 16px auto 0;
+        width: calc(210mm * var(--sc, 1));
+        height: calc(297mm * var(--sc, 1));
         position: relative;
-        z-index: 1;
-        width: min(560px, 100%);
-        margin: 18px auto 0;
+        box-shadow: 0 10px 40px #06211e33;
+      }
+      .sheet {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 210mm;
+        height: 297mm;
+        transform: scale(var(--sc, 1));
+        transform-origin: top left;
+        background: var(--paper);
+        color: var(--ink);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
         text-align: center;
-        padding: 0 16px;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
       }
-      .poster img.logo {
-        height: 200px;
+      .sheet .logo {
+        height: 36mm;
+        margin-top: 13mm;
         display: block;
-        margin: 0 auto 6px;
       }
-      .poster h1 {
-        font-size: 2.1rem;
-        margin: 6px 0 2px;
+      .sheet h1 {
+        font-size: 33pt;
+        line-height: 1.15;
+        margin: 5mm 0 0;
+        color: var(--teal);
+        font-weight: 800;
       }
-      .poster .en {
-        font-size: 1.15rem;
-        color: var(--soft);
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        margin: 0 0 18px;
+      .sheet .en {
         direction: ltr;
+        margin: 2mm 0 0;
+        font-size: 12.5pt;
+        letter-spacing: 0.16em;
+        font-weight: 700;
+        color: var(--soft);
       }
-      .qrbox {
-        background: #fff;
-        border-radius: 28px;
-        padding: 18px;
-        display: inline-block;
-        box-shadow: 0 14px 40px #03515730;
-        border-top: 8px solid var(--t);
-      }
-      .qrbox canvas {
+      /* الباركود مباشرة على الورقة، بلا صندوق ولا خلفية */
+      .sheet canvas#qr {
         display: block;
-        width: min(380px, 78vw);
-        height: auto;
+        width: 102mm;
+        height: 102mm;
+        margin: 7mm 0 0;
         box-shadow: none;
-        margin: 0;
         border-radius: 0;
+        background: none;
       }
-      .steps {
+      .sheet .scan {
+        margin: 4mm 0 0;
+        font-size: 17pt;
+        font-weight: 800;
+        color: var(--ink);
+      }
+      .sheet .scan small {
+        display: block;
+        direction: ltr;
+        margin-top: 1mm;
+        font-size: 11pt;
+        font-weight: 400;
+        letter-spacing: 0.08em;
+        color: var(--soft);
+      }
+      .sheet .steps {
         list-style: none;
-        margin: 22px 0 6px;
-        padding: 0;
+        margin: 8mm 0 0;
+        padding: 0 18mm;
+        width: 100%;
+        box-sizing: border-box;
         display: grid;
-        gap: 10px;
+        gap: 0;
         text-align: start;
       }
-      .steps li {
+      .sheet .steps li {
         display: flex;
-        gap: 12px;
         align-items: center;
-        background: #ffffffb3;
-        border: 1px solid var(--line);
-        border-radius: 14px;
-        padding: 10px 14px;
+        gap: 5mm;
+        padding: 3.4mm 0;
+        border-top: 0.3mm solid var(--rule);
+        font-size: 13.5pt;
         font-weight: 700;
       }
-      .steps b {
+      .sheet .steps li:last-child {
+        border-bottom: 0.3mm solid var(--rule);
+      }
+      .sheet .steps b {
         flex: none;
-        width: 34px;
-        height: 34px;
+        width: 10mm;
+        height: 10mm;
         border-radius: 50%;
-        background: var(--t);
-        color: #fff;
+        background: var(--teal);
+        color: var(--paper);
         display: grid;
         place-items: center;
+        font-size: 14pt;
       }
-      .steps small {
+      .sheet .steps small {
         display: block;
-        font-weight: 300;
+        margin-top: 0.8mm;
+        font-weight: 400;
+        font-size: 10.5pt;
         color: var(--soft);
         direction: ltr;
         text-align: start;
       }
-      .url {
+      .sheet .url {
         direction: ltr;
+        margin: 4.5mm 0 6mm;
+        font-size: 9.5pt;
         color: var(--soft);
-        font-size: 0.85rem;
-        margin-top: 12px;
         word-break: break-all;
+        padding: 0 18mm;
       }
+      .sheet .band {
+        margin-top: auto;
+        width: 100%;
+        height: 24mm;
+        background: url("band-artist.png") center / cover no-repeat;
+      }
+
+      /* ===== شريط الأزرار (لا يُطبع) ===== */
       .bar {
-        position: relative;
-        z-index: 1;
         width: min(560px, 100%);
-        padding: 20px 16px 30px;
+        box-sizing: border-box;
+        padding: 18px 16px 34px;
+      }
+      .bar .sub {
+        margin: 0 0 12px;
+      }
+      .bar .btn {
+        margin-top: 8px;
+      }
+
+      @page {
+        size: A4 portrait;
+        margin: 0;
       }
       @media print {
-        @page {
-          size: A4 portrait;
-          margin: 10mm;
+        html,
+        body {
+          width: 210mm;
+          height: 297mm;
+          background: var(--paper);
+          display: block;
+          min-height: 0;
         }
-        body::before,
-        body::after,
         .bar {
           display: none !important;
         }
-        .poster {
-          width: 100%;
+        .stage {
           margin: 0;
+          width: 210mm;
+          height: 297mm;
+          box-shadow: none;
         }
-        .poster img.logo {
-          height: 60mm;
-        }
-        .poster h1 {
-          font-size: 30pt;
-        }
-        .qrbox canvas {
-          width: 110mm;
-        }
-        .steps li {
-          font-size: 15pt;
+        .sheet {
+          transform: none !important;
         }
       }
     </style>
   </head>
   <body>
-    <div class="poster">
-      <img class="logo" src="logo-teal.png" alt="بصمات فن" />
-      <h1>سجّل بنفسك وادخل</h1>
-      <p class="en">REGISTER YOURSELF · THEN ENTER</p>
-      <div class="qrbox"><canvas id="qr"></canvas></div>
-      <ol class="steps">
-        <li>
-          <b>1</b>
-          <div>
-            امسح الرمز بكاميرا جوالك وسجّل بياناتك
-            <small>Scan the code with your phone camera and register</small>
-          </div>
-        </li>
-        <li>
-          <b>2</b>
-          <div>
-            أدخل رمز التحقق الذي وصلك على بريدك لتظهر بطاقتك
-            <small>Enter the code we email you to get your pass</small>
-          </div>
-        </li>
-        <li>
-          <b>3</b>
-          <div>
-            اعرض بطاقتك عند البوابة ليمسحها فريق التنظيم
-            <small>Show your pass at the gate to be scanned</small>
-          </div>
-        </li>
-      </ol>
-      <div class="url" id="u"></div>
+    <div class="stage" id="stage">
+      <div class="sheet">
+        <img class="logo" src="logo-teal.png" alt="بصمات فن" />
+        <h1>سجّل بنفسك وادخل</h1>
+        <p class="en">REGISTER YOURSELF · THEN ENTER</p>
+        <canvas id="qr"></canvas>
+        <p class="scan">
+          امسح الرمز بكاميرا جوالك
+          <small>SCAN WITH YOUR PHONE CAMERA</small>
+        </p>
+        <ol class="steps">
+          <li>
+            <b>1</b>
+            <div>
+              سجّل بياناتك في الصفحة التي تفتح
+              <small>Register your details on the page that opens</small>
+            </div>
+          </li>
+          <li>
+            <b>2</b>
+            <div>
+              أدخل رمز التحقق الذي وصلك على بريدك لتظهر بطاقتك
+              <small>Enter the code we email you to get your pass</small>
+            </div>
+          </li>
+          <li>
+            <b>3</b>
+            <div>
+              اعرض بطاقتك عند البوابة ليمسحها فريق التنظيم
+              <small>Show your pass at the gate to be scanned</small>
+            </div>
+          </li>
+        </ol>
+        <div class="url" id="u"></div>
+        <div class="band"></div>
+      </div>
     </div>
     <div class="bar">
       <p class="sub">
-        اطبعي هذه الصفحة وعلّقيها عند المدخل. الزائر يسجّل بنفسه من جواله، وموظف البوابة يمسح البطاقة
-        فقط (لا يكتب أي بيانات). يُسجَّل المصدر في الجدول بعلامة «تسجيل ذاتي عند المدخل».
+        الورقة بمقاس A4 جاهزة للطباعة. في نافذة الطباعة اختاري: المقاس A4، الهوامش «بلا»، وفعّلي «الرسومات
+        الخلفية» ليظهر لون الورقة والنقش. الزائر يسجّل بنفسه من جواله، وموظف البوابة يمسح البطاقة فقط (لا
+        يكتب أي بيانات). يُسجَّل المصدر في الجدول بعلامة «تسجيل ذاتي عند المدخل».
       </p>
-      <button class="btn" onclick="window.print()">طباعة الملصق</button>
+      <button class="btn" onclick="window.print()">طباعة الملصق (A4)</button>
       <a class="btn l" href="links.html">العودة إلى الروابط</a>
     </div>
     <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
     <script>
-      // QR بمواصفات احترافية: تصحيح أخطاء Q، هامش هادئ 4 وحدات، وحدة صحيحة بالبكسل
+      // QR بتصحيح أخطاء Q، وحدة صحيحة بالبكسل، بنقاط داكنة على الورقة مباشرة (الورقة نفسها هي المنطقة الهادئة)
       const url = new URL("index.html?src=walkin", location.href).href;
       document.getElementById("u").textContent = url;
       const q = qrcode(0, "Q");
       q.addData(url);
       q.make();
       const n = q.getModuleCount(),
-        quiet = 4,
-        m = Math.max(6, Math.floor(900 / (n + quiet * 2))),
-        S = (n + quiet * 2) * m,
+        m = Math.max(8, Math.floor(1500 / n)),
+        S = n * m,
         cv = document.getElementById("qr"),
         x = cv.getContext("2d");
       cv.width = cv.height = S;
-      x.fillStyle = "#fff";
-      x.fillRect(0, 0, S, S);
+      x.clearRect(0, 0, S, S);
       x.fillStyle = "#06211E";
       for (let r = 0; r < n; r++)
-        for (let c = 0; c < n; c++)
-          if (q.isDark(r, c)) x.fillRect((c + quiet) * m, (r + quiet) * m, m, m);
+        for (let c = 0; c < n; c++) if (q.isDark(r, c)) x.fillRect(c * m, r * m, m, m);
+
+      // عرض الورقة على الشاشة بما يناسب الجهاز (الطباعة دائماً بالمقاس الحقيقي)
+      const fit = () => {
+        const px = (210 * 96) / 25.4,
+          sc = Math.min(1, (window.innerWidth - 24) / px);
+        document.documentElement.style.setProperty("--sc", sc);
+      };
+      fit();
+      addEventListener("resize", fit);
     </script>
   </body>
 </html>
