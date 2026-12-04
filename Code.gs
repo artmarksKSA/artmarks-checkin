@@ -1,4 +1,4 @@
-// ArtMarks check-in backend v3.5 — Google Sheet in your Drive = database
+// ArtMarks check-in backend v4.0 — Google Sheet in your Drive = database
 // الملفات: Code.gs (هذا الملف) + Logo.gs (شعار الإيميل). الصقيهما معاً في Apps Script.
 const P = PropertiesService.getScriptProperties();
 const SS = () => SpreadsheetApp.getActive();
@@ -94,35 +94,136 @@ const EV_H = [
   "time_text",
   "venue_ar",
   "venue_en",
-];
-const VI_H = [
-  "event_id",
-  "serial",
-  "name",
-  "phone",
-  "email",
-  "ticket",
-  "created_at",
-  "checked_in_at",
-  "type",
-  "source",
-  "card_mailed",
-  "lang",
+  "sheet_name", // اسم ورقة هذا المعرض (تُنشأ تلقائياً)
 ];
 const isT = (v) => v === true || String(v).toUpperCase() === "TRUE";
-const typeOf = (r) => (String(r[8] || "guest") === "artist" ? "artist" : "guest");
-// ورقة مستقلة لكل نوع: Guests للضيوف و Artists للفنانين (نفس الأعمدة)
-const SHN = { guest: "Guests", artist: "Artists" };
+
+/* ====== بنية الشيتات (الإصدار 4) ======
+   Events        : إعدادات المعارض (مصدر المعارض)
+   Dashboard     : لوحة المتابعة (يكتبها السكربت ويحدّثها تلقائياً)
+   All_Visitors  : تجمع كل المعارض في ورقة واحدة (معادلة حيّة، لا تُعدَّل يدوياً)
+   Scans         : سجل عمليات المسح
+   <تاريخ اسم المعرض> : ورقة مستقلة لكل معرض فيها ضيوفه وفنانوه (هنا تُكتب بيانات الزوار فعلياً) */
+const MASTER = "All_Visitors";
+const DASH = "Dashboard";
+// أعمدة ورقة المعرض: موضعها ثابت (الفهرس = رقم العمود − 1)
+const VI_KEYS = ["pass", "serial", "type", "name", "phone", "email", "ticket", "created", "inAt", "source", "mailed", "lang", "status"];
+const VI_HA = [
+  "رقم البطاقة",
+  "التسلسل",
+  "النوع",
+  "الاسم",
+  "الجوال",
+  "الإيميل",
+  "رمز التذكرة",
+  "وقت التسجيل",
+  "وقت الدخول",
+  "المصدر",
+  "أُرسلت البطاقة",
+  "اللغة",
+  "الحالة",
+];
+const VI_W = [110, 70, 80, 200, 130, 230, 270, 150, 150, 80, 150, 60, 90];
+const NC = VI_KEYS.length;
 const TYPES = ["guest", "artist"];
-const visSheet = (type) => sheetOf(SHN[type], VI_H);
-// يبحث عن تذكرة في الورقتين ويُرجع { sh, i, row, type }
-function findTicket(ev, t) {
-  for (const type of TYPES) {
-    const sh = visSheet(type),
-      v = sh.getDataRange().getValues();
-    for (let i = 1; i < v.length; i++)
-      if (String(v[i][5]) === t && String(v[i][0]) === ev.id) return { sh, i, row: v[i], type };
+const TLBL = { guest: "ضيف", artist: "فنان" };
+const ST_IN = "دخل",
+  ST_OUT = "لم يدخل";
+const typeOfLbl = (v) => (/artist|فنان/.test(String(v || "")) ? "artist" : "guest");
+const passOf = (type, serial) => (type === "artist" ? "A-" : "G-") + String(serial).padStart(6, "0");
+// صف الورقة ← كائن
+function parseRow(r, rowNum) {
+  const o = { row: rowNum };
+  VI_KEYS.forEach((k, i) => (o[k] = r[i]));
+  o.type = typeOfLbl(r[2]);
+  return o;
+}
+const rowArr = (o) => [
+  passOf(o.type, o.serial),
+  o.serial,
+  TLBL[o.type],
+  o.name,
+  o.phone,
+  o.email,
+  o.ticket,
+  o.created || new Date(),
+  o.inAt || "",
+  o.source || "online",
+  o.mailed || "",
+  o.lang || "ar",
+  o.inAt ? ST_IN : ST_OUT,
+];
+function readVisitors(sh) {
+  const n = sh ? sh.getLastRow() : 0;
+  if (n < 2) return [];
+  return sh
+    .getRange(2, 1, n - 1, NC)
+    .getValues()
+    .map((r, i) => parseRow(r, i + 2))
+    .filter((o) => String(o.ticket || "") !== "");
+}
+// اسم ورقة المعرض: «تاريخ اسم» (بلا محارف ممنوعة في أسماء الأوراق) وفريد دائماً
+function uniqueSheetName(ev, keepName) {
+  const S = SS();
+  const base = (ev.event_date + " " + ev.name_ar).replace(/[\[\]*?:\/\\]/g, "-").replace(/\s+/g, " ").trim().slice(0, 80);
+  let name = base,
+    k = 2;
+  while (name !== keepName && S.getSheetByName(name)) name = base.slice(0, 74) + " (" + k++ + ")";
+  return name;
+}
+function initEventSheet(sh) {
+  if (sh.getLastRow() === 0) sh.getRange(1, 1, 1, NC).setValues([VI_HA]);
+  else sh.getRange(1, 1, 1, NC).setValues([VI_HA]);
+  try {
+    sh.getRange("A:A").setNumberFormat("@");
+    sh.getRange("C:G").setNumberFormat("@");
+    sh.getRange("J:J").setNumberFormat("@");
+    sh.getRange("L:M").setNumberFormat("@");
+    sh.getRange("H:I").setNumberFormat("yyyy-mm-dd hh:mm:ss");
+    sh.getRange("K:K").setNumberFormat("yyyy-mm-dd hh:mm:ss");
+    sh.getRange(1, 1, 1, NC)
+      .setBackground("#035157")
+      .setFontColor("#ffffff")
+      .setFontWeight("bold")
+      .setHorizontalAlignment("center");
+    sh.setFrozenRows(1);
+    sh.setFrozenColumns(0);
+    VI_W.forEach((w, i) => sh.setColumnWidth(i + 1, w));
+    sh.setTabColor("#035157");
+    sh.setRightToLeft(true);
+    const rng = sh.getRange("A2:M5000");
+    sh.setConditionalFormatRules([
+      SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=$I2<>""').setBackground("#e3f1e6").setRanges([rng]).build(),
+      SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=$C2="فنان"').setBackground("#efe6f7").setRanges([rng]).build(),
+    ]);
+    if (!sh.getFilter()) sh.getRange(1, 1, Math.max(2, sh.getLastRow()), NC).createFilter();
+  } catch (e) {}
+}
+// ورقة المعرض (تُنشأ عند أول حاجة). create=false يُرجع null إن لم توجد.
+function evSheet(ev, create) {
+  const S = SS();
+  let sh = ev.sheet ? S.getSheetByName(ev.sheet) : null;
+  if (sh || create === false) return sh;
+  const name = uniqueSheetName(ev);
+  sh = S.insertSheet(name);
+  initEventSheet(sh);
+  S.getSheetByName("Events").getRange(ev.row, 12).setNumberFormat("@").setValue(name);
+  ev.sheet = name;
+  try {
+    rebuildMaster();
+    orderSheets();
+  } catch (e) {
+    console.error("master: " + e);
   }
+  return sh;
+}
+// يبحث عن تذكرة في ورقة المعرض ويُرجع { sh, o } (o = كائن الصف)
+function findTicket(ev, t) {
+  const sh = evSheet(ev, false);
+  if (!sh || sh.getLastRow() < 2 || !t) return null;
+  const col = sh.getRange(2, 7, sh.getLastRow() - 1, 1).getValues();
+  for (let i = 0; i < col.length; i++)
+    if (String(col[i][0]) === t) return { sh, o: parseRow(sh.getRange(i + 2, 1, 1, NC).getValues()[0], i + 2) };
   return null;
 }
 
@@ -136,7 +237,7 @@ function sheetOf(name, headers) {
   }
   return sh;
 }
-function logScan(ev, gate, t, status, row) {
+function logScan(ev, gate, t, status, o) {
   try {
     sheetOf("Scans", SC_H).appendRow([
       new Date(),
@@ -144,76 +245,294 @@ function logScan(ev, gate, t, status, row) {
       gate || "",
       String(t).slice(0, 36),
       status,
-      row ? row[2] : "",
-      row ? row[1] : "",
-      row ? typeOf(row) : "",
+      o ? o.name : "",
+      o ? o.serial : "",
+      o ? o.type : "",
     ]);
   } catch (e) {}
 }
-function buildDashboard() {
-  const s = SS();
-  const d = s.getSheetByName("Dashboard") || s.insertSheet("Dashboard", 0);
-  const rows = [
-    ["لوحة المتابعة (تُحدَّث تلقائياً)", "", "", ""],
-    ["", "", "", ""],
-    [
-      "المعرض الفعّال",
-      '=IFERROR(INDEX(Events!B:B,MATCH(TRUE,Events!E:E,0)),"لا يوجد معرض مفعّل")',
-      "",
-      "",
-    ],
-    ["معرّف المعرض", '=IFERROR(INDEX(Events!A:A,MATCH(TRUE,Events!E:E,0)),"")', "", ""],
-    ["", "", "", ""],
-    ["", "المسجلون", "الداخلون", "المتبقون"],
-    [
-      "الضيوف",
-      "=COUNTIFS(Guests!A:A,$B$4)",
-      '=COUNTIFS(Guests!A:A,$B$4,Guests!H:H,"<>")',
-      "=B7-C7",
-    ],
-    [
-      "الفنانون",
-      "=COUNTIFS(Artists!A:A,$B$4)",
-      '=COUNTIFS(Artists!A:A,$B$4,Artists!H:H,"<>")',
-      "=B8-C8",
-    ],
-    ["الإجمالي", "=B7+B8", "=C7+C8", "=D7+D8"],
-    ["", "", "", ""],
-    ["تسجيل ذاتي عند المدخل (ملصق QR)", '=COUNTIFS(Guests!A:A,$B$4,Guests!J:J,"walkin")', "", ""],
-    ["بطاقات مكررة (مُسحت سابقاً)", '=COUNTIFS(Scans!B:B,$B$4,Scans!E:E,"duplicate")', "", ""],
-    ["بطاقات في بوابة خاطئة", '=COUNTIFS(Scans!B:B,$B$4,Scans!E:E,"wrong_gate")', "", ""],
-    ["بطاقات غير صالحة", '=COUNTIFS(Scans!B:B,$B$4,Scans!E:E,"invalid")', "", ""],
-  ];
-  d.getRange(1, 1, rows.length, 4).setValues(rows);
+
+/* ================= ورقة All_Visitors: تجمع كل المعارض ================= */
+// معادلة حيّة تقرأ من أوراق المعارض كلها: تتحدّث وحدها بلا أي تشغيل. تُعاد كتابتها فقط حين يُضاف معرض أو يُعاد تسميته.
+function rebuildMaster() {
+  const S = SS();
+  const m = S.getSheetByName(MASTER) || S.insertSheet(MASTER);
+  const head = ["المعرض"].concat(VI_HA);
+  m.getRange(1, 1, 1, head.length).setValues([head]);
+  const evs = allEvents()
+    .filter((e) => e.sheet && S.getSheetByName(e.sheet))
+    .sort((a, b) => (a.event_date < b.event_date ? 1 : -1)); // الأحدث أولاً
+  m.getRange(2, 1, Math.max(1, m.getMaxRows() - 1), head.length).clearContent();
+  if (evs.length) {
+    const q = (x) => "'" + String(x).replace(/'/g, "''") + "'",
+      lit = (x) => '"' + String(x).replace(/"/g, '""') + '"';
+    const blocks = evs.map(
+      (e) => "{ARRAYFORMULA(IF(" + q(e.sheet) + "!A2:A=\"\",\"\"," + lit(e.name_ar) + "))," + q(e.sheet) + "!A2:M}",
+    );
+    m.getRange("A2").setFormula('=IFERROR(QUERY({' + blocks.join(";") + '},"select * where Col2 <> \'\'",0),"")');
+  }
+  try {
+    m.getRange("A:A").setNumberFormat("@");
+    m.getRange("I:J").setNumberFormat("yyyy-mm-dd hh:mm:ss");
+    m.getRange("L:L").setNumberFormat("yyyy-mm-dd hh:mm:ss");
+    m.getRange(1, 1, 1, head.length).setBackground("#06211E").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
+    m.setFrozenRows(1);
+    [190, 110, 70, 80, 200, 130, 230, 270, 150, 150, 80, 150, 60, 90].forEach((w, i) => m.setColumnWidth(i + 1, w));
+    m.setTabColor("#06211E");
+    m.setRightToLeft(true);
+    const rng = m.getRange("A2:N5000");
+    m.setConditionalFormatRules([
+      SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=$J2<>""').setBackground("#e3f1e6").setRanges([rng]).build(),
+      SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=$D2="فنان"').setBackground("#efe6f7").setRanges([rng]).build(),
+    ]);
+    if (!m.getFilter()) m.getRange(1, 1, 2, head.length).createFilter();
+  } catch (e) {}
 }
-// ترحيل مرة واحدة: ورقة Visitors القديمة (ضيوف + فنانون) ← Guests و Artists
-function migrateVisitors() {
-  const s = SS(),
-    old = s.getSheetByName("Visitors");
-  const art = s.getSheetByName("Artists");
-  // ورقة Artists من الإصدار السابق كانت معادلة عرض (FILTER): نفرّغها لتصير ورقة بيانات حقيقية
-  if (art && String(art.getRange("A2").getFormula ? art.getRange("A2").getFormula() : "").indexOf("FILTER") > -1)
-    art.clear();
-  visSheet("guest");
-  visSheet("artist");
-  if (!old) return;
-  const g = visSheet("guest"),
-    a = visSheet("artist"),
-    pad = (r) => {
-      const x = r.slice(0, VI_H.length);
-      while (x.length < VI_H.length) x.push("");
-      return x;
-    },
-    rows = old
-      .getDataRange()
+function allEvents() {
+  const sh = SS().getSheetByName("Events");
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh
+    .getDataRange()
+    .getValues()
+    .map((r, i) => (i ? evObj(r, i) : null))
+    .filter((e) => e && e.id);
+}
+// ترتيب الأوراق: لوحة المتابعة ← المعارض ← الشيت الجامع ← أوراق المعارض (الأحدث أولاً) ← السجلات ← النسخ الاحتياطية
+function orderSheets() {
+  const S = SS();
+  const evs = allEvents()
+    .sort((a, b) => (a.event_date < b.event_date ? 1 : -1))
+    .map((e) => e.sheet);
+  const order = [DASH, "Events", MASTER].concat(evs, ["Scans"]);
+  let pos = 1;
+  order.forEach((n) => {
+    const sh = n && S.getSheetByName(n);
+    if (!sh) return;
+    try {
+      S.setActiveSheet(sh);
+      S.moveActiveSheet(pos++);
+    } catch (e) {}
+  });
+  try {
+    S.setActiveSheet(S.getSheetByName(DASH));
+  } catch (e) {}
+}
+
+/* ================= لوحة المتابعة ================= */
+// الأعداد تُحسب من أوراق المعارض وتُكتب في الورقة. تتحدّث: بعد كل تسجيل/مسح (بفاصل 15 ثانية)، وكل 5 دقائق بمشغّل زمني، وعند فتح الملف، ومن قائمة ArtMarks.
+function computeStats() {
+  const S = SS(),
+    scans = {};
+  const scSh = S.getSheetByName("Scans");
+  if (scSh && scSh.getLastRow() > 1)
+    scSh
+      .getRange(2, 2, scSh.getLastRow() - 1, 4)
+      .getValues()
+      .forEach((r) => {
+        const e = scans[r[0]] || (scans[r[0]] = {});
+        e[r[3]] = (e[r[3]] || 0) + 1;
+      });
+  return allEvents()
+    .sort((a, b) => (a.event_date < b.event_date ? 1 : -1))
+    .map((ev) => {
+      const st = { ev, guest: { total: 0, inside: 0 }, artist: { total: 0, inside: 0 }, walkin: 0, scans: scans[ev.id] || {} };
+      readVisitors(evSheet(ev, false)).forEach((o) => {
+        st[o.type].total++;
+        if (o.inAt) st[o.type].inside++;
+        if (o.source === "walkin") st.walkin++;
+      });
+      return st;
+    });
+}
+const pct = (a, b) => (b ? Math.round((a / b) * 100) / 100 : 0);
+function refreshDashboard() {
+  const S = SS(),
+    d = S.getSheetByName(DASH) || S.insertSheet(DASH, 0);
+  const all = computeStats(),
+    cur = all.find((x) => x.ev.active) || null;
+  const now = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm:ss");
+  const out = [];
+  const push = (r) => {
+    while (r.length < 11) r.push("");
+    out.push(r);
+  };
+  push(["لوحة المتابعة", "", "", "", "", "", "", "", "", "", ""]);
+  push(["آخر تحديث: " + now + "  ·  تُحدَّث تلقائياً بعد كل تسجيل ومسح وكل 5 دقائق (القائمة العلوية ArtMarks ← تحديث الآن)"]);
+  push([]);
+  const R_CUR = out.length + 1;
+  if (cur) {
+    const e = cur.ev;
+    push(["المعرض الفعّال", e.name_ar, "", "التاريخ", e.event_date + (e.date_end ? " → " + e.date_end : ""), "", "الحالة", e.open ? "مفتوح" : "مغلق (انتهى)"]);
+    push(["ورقة المعرض", e.sheet || "—"]);
+    push([]);
+    push(["", "المسجلون", "الداخلون", "المتبقون", "نسبة الحضور"]);
+    const g = cur.guest,
+      a = cur.artist;
+    push(["الضيوف", g.total, g.inside, g.total - g.inside, pct(g.inside, g.total)]);
+    push(["الفنانون", a.total, a.inside, a.total - a.inside, pct(a.inside, a.total)]);
+    push(["الإجمالي", g.total + a.total, g.inside + a.inside, g.total + a.total - g.inside - a.inside, pct(g.inside + a.inside, g.total + a.total)]);
+    push([]);
+    push(["تسجيل ذاتي عند المدخل (ملصق QR)", cur.walkin]);
+    push(["بطاقات مكررة (مُسحت سابقاً)", cur.scans.duplicate || 0]);
+    push(["بطاقات في بوابة خاطئة", cur.scans.wrong_gate || 0]);
+    push(["بطاقات غير صالحة", cur.scans.invalid || 0]);
+    push(["مسح بعد إغلاق المعرض", cur.scans.closed || 0]);
+  } else {
+    push(["المعرض الفعّال", "لا يوجد معرض مفعّل — أضيفي معرضاً من صفحة الإدارة"]);
+  }
+  push([]);
+  const R_ALL = out.length + 1;
+  push(["جميع المعارض"]);
+  const H_ALL = out.length + 1;
+  push(["المعرض", "التاريخ", "الحالة", "ضيوف مسجلون", "ضيوف دخلوا", "فنانون مسجلون", "فنانون دخلوا", "إجمالي المسجلين", "إجمالي الداخلين", "نسبة الحضور", "ورقة المعرض"]);
+  all.forEach((x) => {
+    const e = x.ev,
+      sh = e.sheet && S.getSheetByName(e.sheet),
+      tot = x.guest.total + x.artist.total,
+      ins = x.guest.inside + x.artist.inside;
+    push([
+      e.name_ar,
+      e.event_date,
+      e.active ? (e.open ? "فعّال" : "فعّال — مغلق") : "سابق",
+      x.guest.total,
+      x.guest.inside,
+      x.artist.total,
+      x.artist.inside,
+      tot,
+      ins,
+      pct(ins, tot),
+      sh ? '=HYPERLINK("#gid=' + sh.getSheetId() + '","' + e.sheet.replace(/"/g, '""') + '")' : "—",
+    ]);
+  });
+  d.clear();
+  d.getRange(1, 1, out.length, 11).setValues(out);
+  try {
+    d.setRightToLeft(true);
+    d.setTabColor("#1b7f3b");
+    [230, 200, 130, 130, 130, 130, 130, 130, 130, 110, 260].forEach((w, i) => d.setColumnWidth(i + 1, w));
+    d.getRange("A1").setFontSize(18).setFontWeight("bold").setFontColor("#035157");
+    d.getRange("A2").setFontColor("#666666");
+    d.getRange(R_CUR, 1, 2, 1).setFontWeight("bold");
+    d.getRange(R_CUR, 4).setFontWeight("bold");
+    d.getRange(R_CUR, 7).setFontWeight("bold");
+    if (cur) {
+      d.getRange(R_CUR + 3, 1, 1, 5).setBackground("#035157").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
+      d.getRange(R_CUR + 4, 1, 3, 1).setFontWeight("bold");
+      d.getRange(R_CUR + 4, 2, 3, 4).setFontSize(14).setHorizontalAlignment("center");
+      d.getRange(R_CUR + 4, 5, 3, 1).setNumberFormat("0%");
+      d.getRange(R_CUR + 6, 1, 1, 5).setBackground("#e3f1e6").setFontWeight("bold");
+      d.getRange(R_CUR + 8, 1, 5, 1).setFontWeight("bold");
+    }
+    d.getRange(R_ALL, 1).setFontSize(14).setFontWeight("bold").setFontColor("#035157");
+    d.getRange(H_ALL, 1, 1, 11).setBackground("#035157").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
+    if (all.length) {
+      d.getRange(H_ALL + 1, 2, all.length, 9).setHorizontalAlignment("center");
+      d.getRange(H_ALL + 1, 10, all.length, 1).setNumberFormat("0%");
+    }
+    d.setFrozenRows(0);
+  } catch (e) {}
+  return out.length;
+}
+// تحديث بعد التغييرات: بفاصل 15 ثانية كي لا يبطّئ البوابة؛ والمشغّل الزمني يلحق ما تأخر
+function touch() {
+  try {
+    const c = CacheService.getScriptCache();
+    if (c.get("rf")) return;
+    c.put("rf", "1", 15);
+    const L = LockService.getScriptLock();
+    if (!L.tryLock(3000)) return;
+    try {
+      refreshDashboard();
+    } finally {
+      L.releaseLock();
+    }
+  } catch (e) {
+    console.error("dashboard: " + e);
+  }
+}
+function timedRefresh() {
+  const L = LockService.getScriptLock();
+  if (!L.tryLock(20000)) return;
+  try {
+    refreshDashboard();
+  } finally {
+    L.releaseLock();
+  }
+}
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi()
+      .createMenu("ArtMarks")
+      .addItem("تحديث لوحة المتابعة الآن", "timedRefresh")
+      .addItem("إعادة بناء الشيت الجامع", "rebuildMaster")
+      .addItem("إعادة ضبط التنسيق والمشغّل التلقائي", "setup")
+      .addToUi();
+  } catch (e) {}
+}
+function installTriggers() {
+  ScriptApp.getProjectTriggers().forEach((t) => {
+    if (t.getHandlerFunction() === "timedRefresh") ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger("timedRefresh").timeBased().everyMinutes(5).create();
+}
+
+/* ================= الترحيل من الإصدار السابق (مرة واحدة) =================
+   الإصدار السابق: ورقتان Guests و Artists فيهما كل المعارض (العمود A = event_id).
+   الجديد: ورقة لكل معرض. تُنسخ الصفوف إلى أوراق المعارض وتُعاد تسمية القديمتين نسخة احتياطية. */
+function migrateLegacy() {
+  const S = SS();
+  const legacy = ["Guests", "Artists"].map((n) => S.getSheetByName(n)).filter((sh) => sh && String(sh.getRange(1, 1).getValue()) === "event_id");
+  if (!legacy.length) return;
+  const evs = {};
+  allEvents().forEach((e) => (evs[e.id] = e));
+  const byEv = {};
+  legacy.forEach((sh) => {
+    const typeDefault = sh.getName() === "Artists" ? "artist" : "guest";
+    sh.getDataRange()
       .getValues()
       .slice(1)
-      .filter((r) => String(r[0]) !== "");
-  const gr = rows.filter((r) => typeOf(r) === "guest").map(pad),
-    ar = rows.filter((r) => typeOf(r) === "artist").map(pad);
-  if (gr.length) g.getRange(g.getLastRow() + 1, 1, gr.length, VI_H.length).setValues(gr);
-  if (ar.length) a.getRange(a.getLastRow() + 1, 1, ar.length, VI_H.length).setValues(ar);
-  old.setName("Visitors_old_backup"); // لا نحذف بيانات أحد: تبقى نسخة احتياطية
+      .filter((r) => String(r[0]) !== "")
+      .forEach((r) => {
+        (byEv[String(r[0])] = byEv[String(r[0])] || []).push({
+          serial: r[1],
+          name: r[2],
+          phone: r[3],
+          email: r[4],
+          ticket: String(r[5]),
+          created: r[6],
+          inAt: r[7],
+          type: typeOfLbl(r[8] || typeDefault),
+          source: r[9] || "online",
+          mailed: r[10],
+          lang: r[11] || "ar",
+        });
+      });
+  });
+  let orphan = 0;
+  Object.keys(byEv).forEach((id) => {
+    const ev = evs[id];
+    if (!ev) return (orphan += byEv[id].length);
+    const sh = evSheet(ev, true),
+      have = {};
+    readVisitors(sh).forEach((o) => (have[o.ticket] = 1));
+    const rows = byEv[id]
+      .filter((o) => !have[o.ticket])
+      .sort((a, b) => (a.type === b.type ? a.serial - b.serial : a.type < b.type ? -1 : 1))
+      .map(rowArr);
+    if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, NC).setValues(rows);
+  });
+  if (orphan) console.error("migrate: " + orphan + " صفاً بلا معرض مطابق بقيت في النسخة الاحتياطية");
+  legacy.forEach((sh) => {
+    let nn = sh.getName() + "_old_backup",
+      k = 2;
+    while (S.getSheetByName(nn)) nn = sh.getName() + "_old_backup" + k++;
+    sh.setName(nn);
+    try {
+      sh.setTabColor("#999999");
+    } catch (e) {}
+  });
+  const sm = S.getSheetByName("Summary"); // ورقة قديمة مولّدة آلياً، حلّت محلها لوحة المتابعة
+  if (sm) S.deleteSheet(sm);
 }
 function styleSheets() {
   const S = SS();
@@ -221,71 +540,43 @@ function styleSheets() {
     S.setSpreadsheetTimeZone(TZ);
   } catch (e) {}
   const cfg = {
-    Events: [EV_H.length, [260, 220, 260, 110, 70, 90, 90, 110, 170, 200, 200]],
-    Guests: [VI_H.length, [260, 70, 190, 130, 220, 260, 150, 150, 70, 90, 150, 60]],
-    Artists: [VI_H.length, [260, 70, 190, 130, 220, 260, 150, 150, 70, 90, 150, 60]],
+    Events: [EV_H.length, [260, 220, 260, 110, 70, 90, 90, 110, 170, 200, 200, 240]],
     Scans: [SC_H.length, [150, 260, 70, 260, 110, 190, 70, 70]],
   };
   Object.keys(cfg).forEach((name) => {
     try {
       const sh = S.getSheetByName(name);
       if (!sh) return;
-      sh.getRange(1, 1, 1, cfg[name][0])
-        .setBackground(name === "Artists" ? "#06211E" : "#035157")
-        .setFontColor("#ffffff")
-        .setFontWeight("bold")
-        .setHorizontalAlignment("center");
+      sh.getRange(1, 1, 1, cfg[name][0]).setBackground("#035157").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
       sh.setFrozenRows(1);
       cfg[name][1].forEach((w, i) => sh.setColumnWidth(i + 1, w));
-      sh.setTabColor(name === "Artists" ? "#06211E" : "#035157");
+      sh.setTabColor(name === "Events" ? "#b8860b" : "#7a7a7a");
     } catch (e) {}
   });
-  ["Guests", "Artists"].forEach((n) => {
-    try {
-      const v = S.getSheetByName(n);
-      const rule = SpreadsheetApp.newConditionalFormatRule()
-        .whenFormulaSatisfied('=$H2<>""')
-        .setBackground("#e3f1e6")
-        .setRanges([v.getRange("A2:L2000")])
-        .build();
-      v.setConditionalFormatRules([rule]);
-    } catch (e) {}
-  });
-  try {
-    const d = S.getSheetByName("Dashboard");
-    [260, 220, 120, 120].forEach((w, i) => d.setColumnWidth(i + 1, w));
-    d.getRange("A1").setFontSize(16).setFontWeight("bold").setFontColor("#035157");
-    d.getRange("A6:D6").setBackground("#035157").setFontColor("#ffffff").setFontWeight("bold");
-    d.getRange("A7:A14").setFontWeight("bold");
-    d.getRange("B7:D9").setFontSize(14).setHorizontalAlignment("center");
-    d.setRightToLeft(true);
-    d.setTabColor("#1b7f3b");
-  } catch (e) {}
 }
 function setup() {
   const s = SS();
   const ev = s.getSheetByName("Events") || s.insertSheet("Events");
   ev.getRange(1, 1, 1, EV_H.length).setValues([EV_H]);
   ev.getRange("A:D").setNumberFormat("@");
-  migrateVisitors();
-  TYPES.forEach((t) => {
-    const vi = visSheet(t);
-    vi.getRange(1, 1, 1, VI_H.length).setValues([VI_H]);
-    vi.getRange("A:A").setNumberFormat("@");
-    vi.getRange("C:F").setNumberFormat("@");
-    vi.getRange("I:J").setNumberFormat("@");
-    vi.getRange("L:L").setNumberFormat("@");
-    vi.getRange("G:H").setNumberFormat("yyyy-mm-dd hh:mm:ss");
-    vi.getRange("K:K").setNumberFormat("yyyy-mm-dd hh:mm:ss");
-  });
+  ev.getRange("I:L").setNumberFormat("@");
   const sc = sheetOf("Scans", SC_H);
   sc.getRange(1, 1, 1, SC_H.length).setValues([SC_H]);
   sc.getRange("B:D").setNumberFormat("@");
   sc.getRange("A:A").setNumberFormat("yyyy-mm-dd hh:mm:ss");
-  buildDashboard();
+  migrateLegacy();
+  allEvents().forEach((e) => initEventSheet(evSheet(e, true))); // ورقة لكل معرض (تُنشأ إن لم توجد وتُنسَّق)
+  rebuildMaster();
   styleSheets();
+  refreshDashboard();
+  orderSheets();
+  try {
+    installTriggers();
+  } catch (e) {
+    Logger.log("تعذّر إنشاء المشغّل التلقائي: " + e);
+  }
   s.getSheets().forEach((x) => {
-    if (x.getLastRow() === 0 && /^(Sheet ?1|ورقة ?1|الورقة ?1)$/.test(x.getName()))
+    if (x.getLastRow() === 0 && /^(Sheet ?1|ورقة ?1|الورقة ?1)$/.test(x.getName()) && s.getSheets().length > 1)
       s.deleteSheet(x);
   });
   if (!P.getProperty("ADMIN_PASS")) P.setProperty("ADMIN_PASS", rnd(10));
@@ -303,7 +594,7 @@ function setup() {
   MailApp.getRemainingDailyQuota();
 }
 function doGet() {
-  return ContentService.createTextOutput("ArtMarks check-in API v3.5");
+  return ContentService.createTextOutput("ArtMarks check-in API v4.0");
 }
 function doPost(e) {
   let o;
@@ -339,6 +630,7 @@ function evObj(v, i) {
     active: isT(v[4]),
     open: !isNaN(endsAt(last)) && Date.now() < endsAt(last),
     seq: { guest: Number(v[5]) || 0, artist: Number(v[6]) || 0 },
+    sheet: String(v[11] || ""),
   };
 }
 // المعرض المُفعَّل في الجدول (حتى لو انتهى تاريخه) — للأعداد والتصدير بعد الحدث
@@ -353,12 +645,12 @@ function activeEvent() {
   return e && e.open ? e : null;
 }
 const closedErr = () => (flagEvent() ? "ended" : "closed");
-function cardOf(ev, r) {
+function cardOf(ev, o) {
   return {
-    name: r[2],
-    serial: r[1],
-    ticket: String(r[5]),
-    type: typeOf(r),
+    name: o.name,
+    serial: o.serial,
+    ticket: String(o.ticket),
+    type: o.type,
     name_ar: ev.name_ar,
     name_en: ev.name_en,
     event_date: ev.event_date,
@@ -452,21 +744,24 @@ function route(d) {
   if (a === "health") {
     const S = SS(),
       sheets = {};
-    ["Events", "Guests", "Artists", "Scans", "Dashboard"].forEach(
-      (n) => (sheets[n] = !!S.getSheetByName(n)),
-    );
+    ["Events", DASH, MASTER, "Scans"].forEach((n) => (sheets[n] = !!S.getSheetByName(n)));
     const ev = flagEvent(),
       sc = S.getSheetByName("Scans"),
-      cnt = (n) => (S.getSheetByName(n) ? Math.max(0, S.getSheetByName(n).getLastRow() - 1) : 0);
+      evsh = ev ? evSheet(ev, false) : null,
+      cntOf = (type) => (evsh ? readVisitors(evsh).filter((o) => o.type === type).length : 0);
+    const nG = cntOf("guest"),
+      nA = cntOf("artist");
     return {
       ok: true,
-      version: "3.1",
+      version: "4.0",
       sheets: sheets,
       event: ev ? ev.name_ar : null,
       event_open: ev ? ev.open : false,
-      visitors: cnt("Guests") + cnt("Artists"),
-      guests: cnt("Guests"),
-      artists: cnt("Artists"),
+      event_sheet: evsh ? ev.sheet : null,
+      event_sheets: allEvents().filter((e) => e.sheet && S.getSheetByName(e.sheet)).length,
+      visitors: nG + nA,
+      guests: nG,
+      artists: nA,
       scans: sc ? Math.max(0, sc.getLastRow() - 1) : 0,
       quota: MailApp.getRemainingDailyQuota(),
       brevo: !!P.getProperty("BREVO_KEY"),
@@ -518,14 +813,37 @@ function route(d) {
           sh.getRange(i + 1, 2, 1, 3).setValues([[n1, n2, dt]]);
           sh.getRange(i + 1, 9).setNumberFormat("@"); // الوقت نص دائماً حتى لا يحوّله Sheets إلى وقت/تاريخ
           sh.getRange(i + 1, 8, 1, 4).setValues([[de, tm, v1, v2]]);
+          try {
+            const e0 = evObj(sh.getRange(i + 1, 1, 1, EV_H.length).getValues()[0], i),
+              es = evSheet(e0, false);
+            if (es) {
+              const nn = uniqueSheetName(e0, es.getName());
+              if (nn !== es.getName()) {
+                es.setName(nn);
+                sh.getRange(i + 1, 12).setValue(nn);
+              }
+            }
+            rebuildMaster();
+            orderSheets();
+            touch();
+          } catch (x) {
+            console.error("rename: " + x);
+          }
           return { ok: true };
         }
       return { ok: false, err: "bad" };
     }
     const n = sh.getLastRow();
     if (n > 1) sh.getRange(2, 5, n - 1, 1).setValue(false);
-    sh.appendRow([Utilities.getUuid(), n1, n2, dt, true, 0, 0, de, tm, v1, v2]);
+    sh.appendRow([Utilities.getUuid(), n1, n2, dt, true, 0, 0, de, tm, v1, v2, ""]);
     sh.getRange(sh.getLastRow(), 9).setNumberFormat("@").setValue(tm); // الوقت نص دائماً
+    try {
+      const last = sh.getLastRow();
+      evSheet(evObj(sh.getRange(last, 1, 1, EV_H.length).getValues()[0], last - 1), true); // ورقة المعرض الجديدة + تحديث الشيت الجامع
+      touch();
+    } catch (x) {
+      console.error("new sheet: " + x);
+    }
     return { ok: true };
   }
   if (a === "activate") {
@@ -536,32 +854,24 @@ function route(d) {
       if (m) f = true;
       sh.getRange(i + 1, 5).setValue(m);
     }
+    if (f) touch();
     return { ok: f };
   }
   if (a === "visitors") {
-    const ev = flagEvent(); // يعمل حتى بعد انتهاء تاريخ المعرض لتنزيل القائمة
+    // القائمة الكاملة لمعرض: الفعّال افتراضياً (حتى بعد انتهائه)، أو أي معرض بمعرّفه
+    const ev = d.event_id ? allEvents().find((e) => e.id === String(d.event_id)) : flagEvent();
     if (!ev) return { ok: true, rows: [] };
-    const rows = [];
-    TYPES.forEach((type) =>
-      visSheet(type)
-        .getDataRange()
-        .getValues()
-        .slice(1)
-        .filter((r) => String(r[0]) === ev.id)
-        .forEach((r) =>
-          rows.push({
-            type: type,
-            serial: r[1],
-            name: r[2],
-            phone: r[3],
-            email: r[4],
-            source: r[9] || "online",
-            lang: r[11] || "",
-            registered: ft(r[6]),
-            checked_in: ft(r[7]),
-          }),
-        ),
-    );
+    const rows = readVisitors(evSheet(ev, false)).map((o) => ({
+      type: o.type,
+      serial: o.serial,
+      name: o.name,
+      phone: o.phone,
+      email: o.email,
+      source: o.source || "online",
+      lang: o.lang || "",
+      registered: ft(o.created),
+      checked_in: ft(o.inAt),
+    }));
     return { ok: true, rows };
   }
   return { ok: false, err: "auth" };
@@ -767,40 +1077,37 @@ function verify(d) {
     return { ok: false, err: "code" };
   }
   c.remove(k);
+  let fresh = false;
   const L = LockService.getScriptLock();
   L.waitLock(20000);
   try {
     const ev = activeEvent();
     if (!ev) return { ok: false, err: closedErr() };
-    const sh = visSheet(o.type), // ورقة Guests أو Artists حسب النوع
-      v = sh.getDataRange().getValues();
-    let row = null;
-    for (let i = 1; i < v.length; i++)
-      if (String(v[i][0]) === ev.id && String(v[i][4]).toLowerCase() === email) {
-        row = v[i];
-        break;
-      }
-    if (!row) {
+    const sh = evSheet(ev, true), // ورقة هذا المعرض
+      rows = readVisitors(sh);
+    let o2 = rows.find((r) => r.type === o.type && String(r.email).toLowerCase() === email) || null;
+    if (!o2) {
       const serial = nextSerial(ev, o.type);
-      row = [
-        ev.id,
-        serial,
-        o.name,
-        o.phone,
-        email,
-        Utilities.getUuid(),
-        new Date(),
-        "",
-        o.type,
-        o.src || "online",
-        "",
-        o.lang || "ar",
-      ];
-      sh.appendRow(row);
+      o2 = {
+        type: o.type,
+        serial: serial,
+        name: o.name,
+        phone: o.phone,
+        email: email,
+        ticket: Utilities.getUuid(),
+        created: new Date(),
+        inAt: "",
+        source: o.src || "online",
+        mailed: "",
+        lang: o.lang || "ar",
+      };
+      sh.appendRow(rowArr(o2));
+      fresh = true;
     }
-    return { ok: true, card: cardOf(ev, row) };
+    return { ok: true, card: cardOf(ev, o2) };
   } finally {
     L.releaseLock();
+    if (fresh) touch();
   }
 }
 function cardMail(d) {
@@ -820,30 +1127,28 @@ function cardMail(d) {
     if (!ev) return { ok: false, err: closedErr() };
     const f = findTicket(ev, t);
     if (f) {
-      const sh = f.sh,
-        i = f.i,
-        v = { [i]: f.row };
+      const o = f.o;
       {
-        if (!v[i][4]) return { ok: false, err: "noemail" };
-        if (v[i][10]) return { ok: true, already: true };
-        const isArt = f.type === "artist",
-          pass = (isArt ? "A-" : "G-") + String(v[i][1]).padStart(6, "0");
+        if (!o.email) return { ok: false, err: "noemail" };
+        if (o.mailed) return { ok: true, already: true };
+        const isArt = o.type === "artist",
+          pass = passOf(o.type, o.serial);
         const ok = mail(
-          String(v[i][4]),
+          String(o.email),
           "بطاقة دخولك | Your entry pass – ArtMarks",
           "أهلاً " +
-            v[i][2] +
+            o.name +
             "،\nمرفقة بطاقة دخولك إلى " +
             ev.name_ar +
             ". أبرزي الباركود عند البوابة.\n\nHello " +
-            v[i][2] +
+            o.name +
             ",\nYour entry pass for " +
             ev.name_en +
             " is attached. Show the QR code at the gate.\n\nhttps://artmarks.net",
           { name: "ArtMarks-" + pass + ".png", b64: img.slice(pre.length) },
           emailShell(
             h1("بطاقة دخولك جاهزة") +
-              para("أهلاً " + esc(v[i][2]) + "، مرفقة بطاقة دخولك. اعرض الباركود الموجود فيها عند البوابة.") +
+              para("أهلاً " + esc(o.name) + "، مرفقة بطاقة دخولك. اعرض الباركود الموجود فيها عند البوابة.") +
               detailRows(
                 [
                   ["المعرض", esc(ev.name_ar)],
@@ -858,7 +1163,7 @@ function cardMail(d) {
               ) +
               para("<span style='color:#2f7f85;font-size:14px'>احفظ الصورة المرفقة في هاتفك لتفتحها بسرعة عند الوصول.</span>"),
             h1("Your entry pass is ready") +
-              para("Hello " + esc(v[i][2]) + ", your pass is attached. Show its QR code at the gate.") +
+              para("Hello " + esc(o.name) + ", your pass is attached. Show its QR code at the gate.") +
               detailRows(
                 [
                   ["Exhibition", esc(ev.name_en)],
@@ -874,7 +1179,7 @@ function cardMail(d) {
               para("<span style='color:#2f7f85;font-size:13px'>Save the attached image on your phone so you can open it quickly on arrival.</span>"),
           ),
         );
-        if (ok) sh.getRange(i + 1, 11).setValue(new Date());
+        if (ok) f.sh.getRange(o.row, 11).setValue(new Date());
         return ok ? { ok: true } : { ok: false, err: "mail", msg: LAST_ERR };
       }
     }
@@ -884,6 +1189,7 @@ function cardMail(d) {
   }
 }
 function checkin(t, gate) {
+  let changed = false;
   const L = LockService.getScriptLock();
   L.waitLock(10000);
   try {
@@ -896,91 +1202,43 @@ function checkin(t, gate) {
     }
     const f = findTicket(ev, t);
     if (f) {
-      const type = f.type,
-        row = f.row,
-        base = { ok: true, type: type, name: row[2], serial: row[1] };
-      if (gate && gate !== type) {
-        logScan(ev, gate, t, "wrong_gate", row);
+      const o = f.o,
+        base = { ok: true, type: o.type, name: o.name, serial: o.serial };
+      if (gate && gate !== o.type) {
+        logScan(ev, gate, t, "wrong_gate", o);
         return Object.assign(base, { status: "wrong_gate" });
       }
-      if (row[7]) {
-        logScan(ev, gate, t, "duplicate", row);
+      if (o.inAt) {
+        logScan(ev, gate, t, "duplicate", o);
         return Object.assign(base, { status: "duplicate" });
       }
-      f.sh.getRange(f.i + 1, 8).setValue(new Date());
-      logScan(ev, gate, t, "ok", row);
+      f.sh.getRange(o.row, 9).setValue(new Date());
+      f.sh.getRange(o.row, 13).setValue(ST_IN);
+      logScan(ev, gate, t, "ok", o);
+      changed = true;
       return Object.assign(base, { status: "ok" });
     }
     logScan(ev, gate, t, "invalid", null);
     return { ok: true, status: "invalid" };
   } finally {
     L.releaseLock();
+    if (changed) touch(); // بعد تحرير القفل كي لا يؤخر البوابة
   }
 }
 // أعداد كل معرض: المسجّلون والداخلون (ضيوف وفنانون) — تظهر في لوحة الإدارة بعد كل معرض
 function eventStats() {
   const m = {};
-  TYPES.forEach((type) =>
-    visSheet(type)
-      .getDataRange()
-      .getValues()
-      .slice(1)
-      .forEach((r) => {
-        const id = String(r[0] || "");
-        if (!id) return;
-        const e = m[id] || (m[id] = { guest: { total: 0, inside: 0 }, artist: { total: 0, inside: 0 } });
-        e[type].total++;
-        if (r[7]) e[type].inside++;
-      }),
-  );
-  try {
-    writeSummary(m);
-  } catch (e) {
-    console.error("summary: " + e);
-  }
+  computeStats().forEach((x) => (m[x.ev.id] = { guest: x.guest, artist: x.artist }));
   return { ok: true, stats: m };
-}
-// ورقة Summary: إجمالي كل معرض (مسجّلون / دخلوا) محفوظة في الشيت حتى بعد حجب المعارض السابقة من لوحة الإدارة
-function writeSummary(m) {
-  const ss = SS(),
-    ev = ss.getSheetByName("Events").getDataRange().getValues().slice(1).filter((v) => v[0]);
-  const rows = ev
-    .map((v) => {
-      const s = m[String(v[0])] || { guest: { total: 0, inside: 0 }, artist: { total: 0, inside: 0 } };
-      return [
-        String(v[1]),
-        fd(v[3]),
-        s.guest.total,
-        s.guest.inside,
-        s.artist.total,
-        s.artist.inside,
-        s.guest.total + s.artist.total,
-        s.guest.inside + s.artist.inside,
-      ];
-    })
-    .sort((a, b) => (a[1] < b[1] ? 1 : -1)); // الأحدث أولاً
-  const head = ["المعرض", "التاريخ", "الضيوف المسجّلون", "الضيوف الذين دخلوا", "الفنانون المسجّلون", "الفنانون الذين دخلوا", "إجمالي المسجّلين", "إجمالي من دخل"];
-  const sh = ss.getSheetByName("Summary") || ss.insertSheet("Summary");
-  sh.clearContents();
-  sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight("bold");
-  if (rows.length) sh.getRange(2, 1, rows.length, head.length).setValues(rows);
-  sh.setFrozenRows(1);
 }
 function stats() {
   const ev = flagEvent();
   const z = { total: 0, inside: 0 },
     o = { ok: true, guest: Object.assign({}, z), artist: Object.assign({}, z) };
   if (!ev) return o;
-  TYPES.forEach((type) =>
-    visSheet(type)
-      .getDataRange()
-      .getValues()
-      .slice(1)
-      .filter((r) => String(r[0]) === ev.id)
-      .forEach((r) => {
-        o[type].total++;
-        if (r[7]) o[type].inside++;
-      }),
-  );
+  readVisitors(evSheet(ev, false)).forEach((r) => {
+    o[r.type].total++;
+    if (r.inAt) o[r.type].inside++;
+  });
   return o;
 }
