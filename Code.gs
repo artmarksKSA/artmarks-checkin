@@ -1,4 +1,4 @@
-// ArtMarks check-in backend v3.3 — Google Sheet in your Drive = database
+// ArtMarks check-in backend v3.5 — Google Sheet in your Drive = database
 // الملفات: Code.gs (هذا الملف) + Logo.gs (شعار الإيميل). الصقيهما معاً في Apps Script.
 const P = PropertiesService.getScriptProperties();
 const SS = () => SpreadsheetApp.getActive();
@@ -69,10 +69,10 @@ function fmtTime(raw, ar) {
     return (h % 12 || 12) + ":" + m[2] + " " + (h >= 12 ? (ar ? "م" : "PM") : ar ? "ص" : "AM");
   };
   const src = latinDigits(String(raw || "")).trim(),
-    re = /(\d{1,2}:\d{2})\s*[–—~-]\s*(\d{1,2}:\d{2})/g,
+    re = /(\d{1,2}[:.]\d{2})\D{1,10}?(\d{1,2}[:.]\d{2})/g,
     out = [];
   let m;
-  while ((m = re.exec(src))) out.push(hm(m[1]) + " – " + hm(m[2]));
+  while ((m = re.exec(src))) out.push(hm(m[1].replace(".", ":")) + " – " + hm(m[2].replace(".", ":")));
   return out.length ? out.join("  |  ") : src;
 }
 const rnd = (n) => Utilities.getUuid().replace(/-/g, "").slice(0, n);
@@ -303,7 +303,7 @@ function setup() {
   MailApp.getRemainingDailyQuota();
 }
 function doGet() {
-  return ContentService.createTextOutput("ArtMarks check-in API v3.3");
+  return ContentService.createTextOutput("ArtMarks check-in API v3.5");
 }
 function doPost(e) {
   let o;
@@ -333,7 +333,7 @@ function evObj(v, i) {
     name_en: v[2],
     event_date: dt,
     date_end: de,
-    time_text: String(v[8] || ""),
+    time_text: v[8] instanceof Date ? Utilities.formatDate(v[8], SS().getSpreadsheetTimeZone(), "HH:mm") : String(v[8] || ""),
     venue_ar: String(v[9] || ""),
     venue_en: String(v[10] || ""),
     active: isT(v[4]),
@@ -516,6 +516,7 @@ function route(d) {
       for (let i = 1; i < v.length; i++)
         if (String(v[i][0]) === String(d.id)) {
           sh.getRange(i + 1, 2, 1, 3).setValues([[n1, n2, dt]]);
+          sh.getRange(i + 1, 9).setNumberFormat("@"); // الوقت نص دائماً حتى لا يحوّله Sheets إلى وقت/تاريخ
           sh.getRange(i + 1, 8, 1, 4).setValues([[de, tm, v1, v2]]);
           return { ok: true };
         }
@@ -524,6 +525,7 @@ function route(d) {
     const n = sh.getLastRow();
     if (n > 1) sh.getRange(2, 5, n - 1, 1).setValue(false);
     sh.appendRow([Utilities.getUuid(), n1, n2, dt, true, 0, 0, de, tm, v1, v2]);
+    sh.getRange(sh.getLastRow(), 9).setNumberFormat("@").setValue(tm); // الوقت نص دائماً
     return { ok: true };
   }
   if (a === "activate") {
@@ -931,7 +933,38 @@ function eventStats() {
         if (r[7]) e[type].inside++;
       }),
   );
+  try {
+    writeSummary(m);
+  } catch (e) {
+    console.error("summary: " + e);
+  }
   return { ok: true, stats: m };
+}
+// ورقة Summary: إجمالي كل معرض (مسجّلون / دخلوا) محفوظة في الشيت حتى بعد حجب المعارض السابقة من لوحة الإدارة
+function writeSummary(m) {
+  const ss = SS(),
+    ev = ss.getSheetByName("Events").getDataRange().getValues().slice(1).filter((v) => v[0]);
+  const rows = ev
+    .map((v) => {
+      const s = m[String(v[0])] || { guest: { total: 0, inside: 0 }, artist: { total: 0, inside: 0 } };
+      return [
+        String(v[1]),
+        fd(v[3]),
+        s.guest.total,
+        s.guest.inside,
+        s.artist.total,
+        s.artist.inside,
+        s.guest.total + s.artist.total,
+        s.guest.inside + s.artist.inside,
+      ];
+    })
+    .sort((a, b) => (a[1] < b[1] ? 1 : -1)); // الأحدث أولاً
+  const head = ["المعرض", "التاريخ", "الضيوف المسجّلون", "الضيوف الذين دخلوا", "الفنانون المسجّلون", "الفنانون الذين دخلوا", "إجمالي المسجّلين", "إجمالي من دخل"];
+  const sh = ss.getSheetByName("Summary") || ss.insertSheet("Summary");
+  sh.clearContents();
+  sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight("bold");
+  if (rows.length) sh.getRange(2, 1, rows.length, head.length).setValues(rows);
+  sh.setFrozenRows(1);
 }
 function stats() {
   const ev = flagEvent();

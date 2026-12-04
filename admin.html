@@ -134,6 +134,7 @@
             <div><small>إلى</small><input id="t2b" type="time" /></div>
           </div>
           <p class="sub" id="tlg"></p>
+          <p class="sub" id="tpv"></p>
           <label>المكان بالعربي (يظهر بجانب أيقونة موقع)</label
           ><input id="v1" placeholder="مثال: استوديو أروم – فيلاجيو، الخبر" />
           <label>Venue (English)</label
@@ -148,7 +149,7 @@
         </section>
         <section class="panel">
           <h1>المعارض</h1>
-          <p class="tot hide" id="tot"></p>
+          <p class="sub">تظهر هنا المعارض الحالية فقط. المعارض السابقة محفوظة في ملف الشيت (ورقة Events، وإجمالي حضور كل معرض في ورقة Summary).</p>
           <div id="list"></div>
         </section>
         <section class="panel links">
@@ -193,9 +194,15 @@
           ST = es.ok ? es.stats : {};
         const L = $("list");
         L.innerHTML = "";
-        let allIn = 0,
-          allReg = 0;
-        r.events.forEach((e) => {
+        // المعارض المنتهية تُحجب من الصفحة وتبقى في الشيت؛ يبقى المعرض المُفعَّل (ولو انتهى) لتظهر إجمالياته النهائية حتى يُفعَّل معرض جديد
+        const shown = r.events.filter((e) => !e.ended || e.active);
+        if (!shown.length) {
+          const em = document.createElement("p");
+          em.className = "sub";
+          em.textContent = "لا توجد معارض حالية. أضيفي معرضاً جديداً من الأسفل.";
+          L.append(em);
+        }
+        shown.forEach((e) => {
           const row = document.createElement("div");
           row.className = "row";
           const info = document.createElement("div");
@@ -206,8 +213,6 @@
           const sx = ST[e.id] || { guest: { total: 0, inside: 0 }, artist: { total: 0, inside: 0 } },
             reg = sx.guest.total + sx.artist.total,
             att = sx.guest.inside + sx.artist.inside;
-          allIn += att;
-          allReg += reg;
           const cn = document.createElement("small");
           cn.className = "cnt";
           cn.innerHTML = "";
@@ -219,7 +224,9 @@
           const dt = document.createElement("span");
           dt.textContent =
             "الضيوف: " + sx.guest.inside + " من " + sx.guest.total + " · الفنانون: " + sx.artist.inside + " من " + sx.artist.total;
-          cn.append(lab, bb, br, dt);
+          const tl = document.createElement("span");
+          tl.textContent = e.time_text ? "الوقت المحفوظ: " + showTime(e.time_text) : "⚠ لا يوجد وقت محفوظ لهذا المعرض";
+          cn.append(lab, bb, br, dt, document.createElement("br"), tl);
           info.append(cn);
           row.append(info);
           const ed = document.createElement("button");
@@ -259,8 +266,6 @@
           }
           L.append(row);
         });
-        $("tot").textContent = "إجمالي الحضور في كل المعارض: " + allIn + " (من " + allReg + " مسجّلاً)";
-        $("tot").classList.remove("hide");
         $("qt").textContent = "رسائل الإيميل المتبقية اليوم: " + (r.brevo ? "عبر Brevo" : r.quota);
         const base = new URL(".", location.href).href,
           lk = $("lk");
@@ -370,6 +375,23 @@
       let editId = null,
         legacyTime = "";
       // الوقت يُحفظ بصيغة 24 ساعة «HH:MM – HH:MM | HH:MM – HH:MM» ويُعرض بنظام 12 ساعة على البطاقة والإيميل
+      const h12 = (t) => {
+        const m = /^(\d{1,2}):(\d{2})$/.exec(t);
+        if (!m) return t;
+        const h = +m[1] % 24;
+        return (h % 12 || 12) + ":" + m[2] + " " + (h >= 12 ? "م" : "ص");
+      };
+      const showTime = (raw) => {
+        const re = /(\d{1,2}[:.]\d{2})\D{1,10}?(\d{1,2}[:.]\d{2})/g,
+          out = [];
+        let m;
+        while ((m = re.exec(String(raw || "")))) out.push(h12(m[1].replace(".", ":")) + " – " + h12(m[2].replace(".", ":")));
+        return out.length ? out.join("  |  ") : String(raw || "").trim();
+      };
+      const preview = () => {
+        const t = getTimes();
+        $("tpv").textContent = t === null ? "أكملي بداية ونهاية الفترة" : t ? "ستظهر على البطاقة: " + showTime(t) : "لم تحددي وقتاً: ستظهر البطاقة بلا وقت.";
+      };
       const pad2 = (t) => (/^\d:/.test(t) ? "0" + t : t);
       const setTimes = (raw) => {
         ["t1a", "t1b", "t2a", "t2b"].forEach((i) => ($(i).value = ""));
@@ -388,6 +410,7 @@
           legacyTime = src.trim();
           $("tlg").textContent = "الوقت المحفوظ حالياً نصاً: «" + legacyTime + "» — اختاري الأوقات أعلاه لاستبداله.";
         }
+        preview();
       };
       const getTimes = () => {
         const out = [];
@@ -401,6 +424,7 @@
         if (!$("t1a").value && $("t2a").value) return null;
         return out.join(" | ") || legacyTime;
       };
+      ["t1a", "t1b", "t2a", "t2b"].forEach((i) => ["input", "change"].forEach((ev) => $(i).addEventListener(ev, preview)));
       const FIELDS = ["n1", "n2", "dt", "de", "t1a", "t1b", "t2a", "t2b", "v1", "v2"];
       const resetForm = () => {
         editId = null;
@@ -421,6 +445,7 @@
           return (e.textContent = "تاريخ النهاية يجب ألا يسبق تاريخ البداية");
         const tt = getTimes();
         if (tt === null) return (e.textContent = "أكملي بداية ونهاية كل فترة، وابدئي بالفترة الأولى");
+        if (!tt && !confirm("لم تحددي وقتاً للمعرض، وستظهر البطاقات والإيميلات بلا وقت. هل تريدين المتابعة؟")) return;
         $("sv").disabled = true;
         const r = await api(editId ? "update_event" : "save_event", {
           id: editId,

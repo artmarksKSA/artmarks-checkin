@@ -34,6 +34,11 @@
       eQ: "تعذّر الإرسال حالياً، راجع فريق التنظيم",
       eA: "رمز الفنانين غير صحيح",
       sent: "أرسلنا رمز التحقق إلى ",
+      nHint: "اكتب الاسم بالأحرف العربية فقط (لغة الصفحة الآن: العربية)",
+      wLang: "لا يمكن كتابة أحرف إنجليزية هنا لأن لغة الصفحة الآن العربية، والاسم يُكتب بالعربية فقط. لكتابة اسمك بالإنجليزية بدّل اللغة إلى EN.",
+      wSym: "الأرقام والرموز غير مسموحة في الاسم، استخدم الحروف فقط.",
+      wSw: "التبديل إلى الإنجليزية",
+      wClr: "تغيّرت اللغة إلى العربية، فمُسح الاسم الذي كُتب بالإنجليزية. اكتب اسمك بالأحرف العربية.",
     },
     en: {
       titleG: "Visitor registration",
@@ -65,6 +70,11 @@
       eQ: "Cannot send right now. Please ask the staff",
       eA: "Invalid artists code",
       sent: "We sent a verification code to ",
+      nHint: "Write your name in English letters only (page language: English)",
+      wLang: "Arabic letters can't be typed here because the page language is English, and the name must be in English. To write your name in Arabic, switch the language to عربي.",
+      wSym: "Digits and symbols are not allowed in names. Please use letters only.",
+      wSw: "Switch to Arabic",
+      wClr: "The language changed to English, so the name typed in Arabic was cleared. Please write your name in English letters.",
     },
   };
   const SRC = new URLSearchParams(location.search).get("src") === "walkin" ? "walkin" : "online";
@@ -75,6 +85,31 @@
     nm,
     ph,
     em;
+  // تنبيه فوري يشرح سبب عدم قبول الحرف بدل حذفه بصمت
+  const OTHER = { ar: /[A-Za-z\u00C0-\u024F]/, en: /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/ };
+  let warnTimer = 0;
+  const warn = (text, withSwitch) => {
+    const w = $("nwarn");
+    w.textContent = text;
+    if (text && withSwitch) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "lnk";
+      b.textContent = T[L].wSw;
+      b.onclick = () => $("lang").click();
+      w.append(" ", b);
+    }
+    clearTimeout(warnTimer);
+    if (text) warnTimer = setTimeout(() => (w.textContent = ""), 12000);
+  };
+  const explainRemoved = (removed) => {
+    const hasOther = OTHER[L].test(removed),
+      hasSym = removed.replace(new RegExp(OTHER[L].source, "g"), "").trim() !== "";
+    const parts = [];
+    if (hasOther) parts.push(T[L].wLang);
+    if (hasSym) parts.push(T[L].wSym);
+    warn(parts.join(" "), hasOther);
+  };
   function ui() {
     document.documentElement.lang = L;
     document.documentElement.dir = L == "ar" ? "rtl" : "ltr";
@@ -85,7 +120,14 @@
     nmEl.placeholder = T[L].phN;
     nmEl.lang = L;
     nmEl.dir = L == "ar" ? "rtl" : "ltr";
-    nmEl.value = A.nameFilter(nmEl.value, L); // اللغة المفروضة: يحذف أي حرف من لغة أخرى
+    $("nh").textContent = T[L].nHint;
+    const before = nmEl.value,
+      after0 = A.nameFilter(before, L), // اللغة المفروضة: عربي ← حروف عربية فقط، إنجليزي ← حروف لاتينية فقط
+      after = after0.trim() ? after0 : "";
+    if (after !== before) {
+      nmEl.value = after;
+      warn(T[L].wClr, false); // لا نحذف الاسم بصمت: نشرح السبب بلغة الصفحة الجديدة
+    } else if (!before) warn("", false);
     if (ev) $("evn").textContent = L == "ar" ? ev.name_ar : ev.name_en;
     if (last) A.drawCard($("cv"), last, L);
   }
@@ -94,8 +136,13 @@
     ui();
   };
   $("nm").addEventListener("input", (e) => {
-    const f = A.nameFilter(e.target.value, L);
-    if (f !== e.target.value) e.target.value = f;
+    const v = e.target.value,
+      f = A.nameFilter(v, L);
+    if (f !== v) {
+      const removed = [...v].filter((ch) => A.nameFilter(ch, L) !== ch).join("");
+      e.target.value = f.trim() ? f : "";
+      explainRemoved(removed);
+    } else warn("", false); // حرف مقبول: يختفي التنبيه السابق
   });
   const MAP = { closed: "eE", ended: "eD", bad: "eN", acode: "eA", rate: "eR", busy: "eB", quota: "eQ" };
   $("go").onclick = async () => {
