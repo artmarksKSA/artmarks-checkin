@@ -293,7 +293,7 @@ window.AM = (function () {
         ? d1.getDate() + " – " + d2.getDate() + " " + mon(d1)
         : d1.getDate() + " " + mon(d1) + " – " + d2.getDate() + " " + mon(d2);
     const year = d2 && d2.getFullYear() !== d1.getFullYear() ? d1.getFullYear() + "–" + d2.getFullYear() : String(d1.getFullYear());
-    y += 68; // إعادة توزيع فراغ العنوان حتى لا ينضغط أسفل البطاقة ولا يصغر QR
+    y += 60; // مسافات أهدأ: تقريب التاريخ من الخط الفاصل دون ضيق
     txt(arDig(range + " " + year), y, 47, C.head, 400, { rtl: ar });
     const periods = timeLines(c.time_text, ar).map((t) =>
       ar ? t.replace(/:00/g, "").replace(/ م/g, " مساءً").replace(/ ص/g, " صباحاً") : t.replace(/:00/g, "")
@@ -301,15 +301,15 @@ window.AM = (function () {
     const venueTxt = String((ar ? c.venue_ar : c.venue_en) || c.venue_ar || c.venue_en || "").trim();
     const whenWhere = [periods.join(" | "), venueTxt].filter(Boolean).join(" | ");
     if (whenWhere) {
-      y += 58;
+      y += 54;
       txt(arDig(whenWhere), y, 35, C.soft, 300, { rtl: ar, maxw: 920, min: 22 });
     }
     // الصفة برتقالية ثم الاسم كبيراً
     const label = art ? (ar ? "فنان مشارك" : "PARTICIPATING ARTIST") : ar ? "ضيف المعرض" : "EXHIBITION GUEST";
-    y += 84; // إعادة توزيع فراغ العنوان حتى لا ينضغط أسفل البطاقة ولا يصغر QR
+    y += 72; // تقريب الصفة من المكان؛ كان الفراغ هنا مبالغاً فيه
     txt(label, y, 37, ACC, 700, { rtl: ar, ls: ar ? "0px" : "3px" });
     const nm = wrap2(String(c.name || ""), 90, 700, 930, 56);
-    y += 34 + Math.round(nm.f * 0.82);
+    y += 26 + Math.round(nm.f * 0.82); // الاسم أقرب إلى الصفة بتوازن
     nm.ls.forEach((t, i) => txt(t, y + i * (nm.f + 14), nm.f, C.head, 700, { maxw: 930 }));
     y += (nm.ls.length - 1) * (nm.f + 14);
     // باركود الدخول: تباين عالٍ ومنطقة هادئة من الخلفية نفسها
@@ -321,14 +321,17 @@ window.AM = (function () {
       QA = mkQR(LINKS.site, "M", tn);
       QB = mkQR(LINKS.gallery, "M", tn);
     }
-    const qrTop = y + 40,
-      mM = Math.max(5, Math.min(11, Math.floor(Math.min(384, 1496 - qrTop) / (MQ.n + 8)))),
+    // الباركود أكبر قليلاً ليملأ الفراغ بدل تركه حوله، وسطر المسح والرقم قريبان منه:
+    // mSize يشمل المنطقة الهادئة (4 وحدات أسفل الرمز) فالإزاحة الصغيرة بعدها كافية بصرياً.
+    // الحد 1428 يضمن بقاء الرقم فوق كتلة الأسفل حتى مع اسم على سطرين (يصغر الرمز تلقائياً).
+    const qrTop = y + 18,
+      mM = Math.max(5, Math.min(13, Math.floor(Math.min(440, 1428 - qrTop) / (MQ.n + 8)))),
       mSize = (MQ.n + 8) * mM;
     drawQR(x, MQ, cx, qrTop + 4 * mM, mM, C.ink);
-    txt(ar ? "امسح الرمز عند البوابة" : "Scan this code at the gate", qrTop + mSize + 50, 31, C.soft, 300, { rtl: ar });
-    txt("No. " + pad(c), qrTop + mSize + 102, 37, C.head, 400, { rtl: false, ls: "1px" });
+    txt(ar ? "امسح الرمز عند البوابة" : "Scan this code at the gate", qrTop + mSize + 14, 31, C.soft, 300, { rtl: ar });
+    txt("No. " + pad(c), qrTop + mSize + 58, 37, C.head, 400, { rtl: false, ls: "1px" });
     // الأسفل: باركودا المنصة والجاليري يساراً، الموقع وسطاً، المنظِّم يميناً
-    const sTop = 1546,
+    const sTop = 1534, // كتلة الأسفل أعلى قليلاً: توازن مع الرقم فوقها والسطر الأخير تحتها
       mS = 3,
       sSize = (Math.max(QA.n, QB.n) + 8) * mS;
     const items = [
