@@ -258,7 +258,7 @@ window.AM = (function () {
     // اسم المعرض ديناميكي: سطر خفيف ثم سطر كبير إن وُجد فاصل، وإلا سطر/سطرا التفاف
     const evName = String((ar ? c.name_ar : c.name_en) || c.name_ar || c.name_en || "").trim();
     const parts = evName.split(/\s*[—–|]\s*/).filter(Boolean);
-    y += 54; // تعويض لزيادة فصل العنوان الكبير عن السطر الصغير تحته
+    y += 62; // توازن فراغات العنوان: أعدنا جزءاً من فصل السطر الصغير إلى ما فوق العنوان
     if (parts.length >= 2) {
       txt(parts[0], y, ar ? 50 : 46, C.soft, 300, { rtl: ar });
       y += 92;
@@ -269,16 +269,16 @@ window.AM = (function () {
       y += (ev.ls.length - 1) * (ev.f + 16);
     }
     // سطر إنجليزي صغير متباعد الحروف (اسم المعرض بالإنجليزية كما في التصميم)
-    // 124 من خط قاعدة العنوان الكبير: نزلات الحروف العربية (ن، و…) تتجاوز القاعدة،
-    // والمسافة الأصغر (84) بقيت ضيقة بصرياً، فزدناها فصلاً واضحاً وعوّضنا من فراغات أخرى
+    // 100 من خط قاعدة العنوان الكبير: قيمة وسطى متوازنة — 84 ضيقة بصرياً مع نزلات
+    // الحروف العربية، و124 فصلت السطر الصغير عن العنوان فبدت المسافة مشوّهة
     const smallCaps = String(c.name_en || "").trim().toUpperCase();
     if (smallCaps) {
-      y += 124;
+      y += 100;
       txt(smallCaps, y, 27, C.soft, 400, { rtl: false, maxw: 920, ls: "4px", min: 18 });
     } else {
-      y += 40; // بلا سطر صغير: إبعاد الخط الفاصل عن نزلات العنوان الكبير
+      y += 36; // بلا سطر صغير: إبعاد الخط الفاصل عن نزلات العنوان الكبير
     }
-    y += 36;
+    y += 40;
     x.fillStyle = C.rule;
     x.fillRect(cx - 175, y, 350, 2);
     // التاريخ والمكان والوقت ديناميكية من بيانات المعرض
@@ -293,7 +293,7 @@ window.AM = (function () {
         ? d1.getDate() + " – " + d2.getDate() + " " + mon(d1)
         : d1.getDate() + " " + mon(d1) + " – " + d2.getDate() + " " + mon(d2);
     const year = d2 && d2.getFullYear() !== d1.getFullYear() ? d1.getFullYear() + "–" + d2.getFullYear() : String(d1.getFullYear());
-    y += 62; // تعويض لزيادة فصل العنوان حتى لا ينضغط أسفل البطاقة ولا يصغر QR
+    y += 68; // إعادة توزيع فراغ العنوان حتى لا ينضغط أسفل البطاقة ولا يصغر QR
     txt(arDig(range + " " + year), y, 47, C.head, 400, { rtl: ar });
     const periods = timeLines(c.time_text, ar).map((t) =>
       ar ? t.replace(/:00/g, "").replace(/ م/g, " مساءً").replace(/ ص/g, " صباحاً") : t.replace(/:00/g, "")
@@ -306,7 +306,7 @@ window.AM = (function () {
     }
     // الصفة برتقالية ثم الاسم كبيراً
     const label = art ? (ar ? "فنان مشارك" : "PARTICIPATING ARTIST") : ar ? "ضيف المعرض" : "EXHIBITION GUEST";
-    y += 78; // تعويض لزيادة فصل العنوان حتى لا ينضغط أسفل البطاقة ولا يصغر QR
+    y += 84; // إعادة توزيع فراغ العنوان حتى لا ينضغط أسفل البطاقة ولا يصغر QR
     txt(label, y, 37, ACC, 700, { rtl: ar, ls: ar ? "0px" : "3px" });
     const nm = wrap2(String(c.name || ""), 90, 700, 930, 56);
     y += 34 + Math.round(nm.f * 0.82);
