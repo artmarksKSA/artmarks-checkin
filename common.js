@@ -266,13 +266,17 @@ window.AM = (function () {
     } else {
       const ev = wrap2(evName, 76, 700, mw, 44);
       ev.ls.forEach((t, i) => txt(t, y + i * (ev.f + 16), ev.f, C.head, 700, { rtl: ar }));
-      y += (ev.ls.length - 1) * (ev.f + 16) + 14;
+      y += (ev.ls.length - 1) * (ev.f + 16);
     }
     // سطر إنجليزي صغير متباعد الحروف (اسم المعرض بالإنجليزية كما في التصميم)
+    // 84 من خط قاعدة العنوان الكبير: نزلات الحروف العربية (ن، و…) تتجاوز القاعدة،
+    // والمسافة الأصغر كانت تجعل السطر الصغير يتداخل معها بصرياً
     const smallCaps = String(c.name_en || "").trim().toUpperCase();
     if (smallCaps) {
-      y += 56;
+      y += 84;
       txt(smallCaps, y, 27, C.soft, 400, { rtl: false, maxw: 920, ls: "4px", min: 18 });
+    } else {
+      y += 28; // بلا سطر صغير: إبعاد الخط الفاصل عن نزلات العنوان الكبير
     }
     y += 44;
     x.fillStyle = C.rule;
@@ -289,7 +293,7 @@ window.AM = (function () {
         ? d1.getDate() + " – " + d2.getDate() + " " + mon(d1)
         : d1.getDate() + " " + mon(d1) + " – " + d2.getDate() + " " + mon(d2);
     const year = d2 && d2.getFullYear() !== d1.getFullYear() ? d1.getFullYear() + "–" + d2.getFullYear() : String(d1.getFullYear());
-    y += 82;
+    y += 74; // تعويض جزئي لزيادة تباعد العنوان حتى لا ينضغط أسفل البطاقة
     txt(arDig(range + " " + year), y, 47, C.head, 400, { rtl: ar });
     const periods = timeLines(c.time_text, ar).map((t) =>
       ar ? t.replace(/:00/g, "").replace(/ م/g, " مساءً").replace(/ ص/g, " صباحاً") : t.replace(/:00/g, "")
@@ -302,7 +306,7 @@ window.AM = (function () {
     }
     // الصفة برتقالية ثم الاسم كبيراً
     const label = art ? (ar ? "فنان مشارك" : "PARTICIPATING ARTIST") : ar ? "ضيف المعرض" : "EXHIBITION GUEST";
-    y += 96;
+    y += 86; // تعويض جزئي لزيادة تباعد العنوان حتى لا ينضغط أسفل البطاقة
     txt(label, y, 37, ACC, 700, { rtl: ar, ls: ar ? "0px" : "3px" });
     const nm = wrap2(String(c.name || ""), 90, 700, 930, 56);
     y += 34 + Math.round(nm.f * 0.82);
